@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AT-778UV</title>
+<style>
+  body { font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace;
+         background: #14161a; color: #d7dbe0; margin: 0; padding: 1.5rem; }
+  main { max-width: 42rem; margin: 0 auto; }
+  h1 { font-size: 1rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+       color: #8b939e; margin: 0 0 1rem; }
+  .freq { font-size: 2.6rem; letter-spacing: .04em; margin: .2rem 0; }
+  #readout.stale { opacity: .4; }
+  .tags { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1.2rem; }
+  .tag { border: 1px solid #2c313a; border-radius: 3px; padding: .1rem .5rem; color: #8b939e; }
+  .tag.on, #keys button.on { border-color: #3d7f4a; background: #1b2a1f; color: #7fd694; }
+  .tag.unknown, #keys button.unknown { border-style: dashed; border-color: #7a6432;
+                                       color: #d8b45f; cursor: help; }
+  .panel { position: relative; }
+  .row { display: grid; grid-template-columns: 7rem 1fr auto; gap: .5rem;
+         align-items: center; margin-bottom: .5rem; }
+  label { color: #8b939e; }
+  input, select, button { font: inherit; background: #1b1e24; color: #d7dbe0;
+                          border: 1px solid #2c313a; border-radius: 3px; padding: .3rem .5rem; }
+  button { cursor: pointer; }
+  button:hover:enabled { border-color: #4a525e; }
+  button:disabled, input:disabled, select:disabled { opacity: .5; cursor: not-allowed; }
+  #overlay { position: absolute; inset: -.4rem; background: #14161aee;
+             border: 1px solid #7a6432; border-radius: 4px; display: flex;
+             flex-direction: column; align-items: center; justify-content: center;
+             gap: .8rem; text-align: center; padding: 1rem; }
+  #overlay[hidden] { display: none; }
+  #overlay p { margin: 0; color: #d8b45f; max-width: 28rem; }
+  fieldset { border: 1px solid #2c313a; border-radius: 4px; margin: 1.4rem 0 0; padding: .8rem; }
+  legend { color: #8b939e; padding: 0 .4rem; }
+  #keys { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .caveat { color: #d8b45f; margin: .8rem 0 0; }
+  #msg { min-height: 1.5rem; margin-top: 1rem; }
+  .bad { color: #ff8a80; }
+  .ok { color: #7fd694; }
+  footer { margin-top: 1.5rem; color: #5e666f; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="ident">AT-778UV control</h1>
+  <div id="readout">
+    <div class="freq" id="freq">---.-----</div>
+    <div class="tags">
+      <span class="tag" id="slot">slot -</span>
+      <span class="tag" id="mode">-</span>
+      <span class="tag" id="scan">scan -</span>
+      <span class="tag" id="cosa">COS A</span>
+      <span class="tag" id="cosb">COS B</span>
+      <span class="tag" id="mon">MON</span>
+      <span class="tag" id="dw">DW</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div id="channel">
+      <div class="row">
+        <label for="mhz">Frequency</label>
+        <input id="mhz" type="number" step="0.00001" placeholder="145.500">
+        <button id="setfreq">Set MHz</button>
+      </div>
+      <div class="row">
+        <label for="power">TX power</label>
+        <select id="power"><option>low</option><option>medium</option><option>high</option></select>
+        <button id="setpwr">Set</button>
+      </div>
+      <div class="row">
+        <label for="bandwidth">Bandwidth</label>
+        <select id="bandwidth">
+          <option value="12500">12.5 kHz</option>
+          <option value="20000">20 kHz</option>
+          <option value="25000">25 kHz</option>
+        </select>
+        <button id="setbw">Set</button>
+      </div>
+    </div>
+    <div id="overlay" hidden>
+      <p id="overlaytext"></p>
+      <button id="tovfo" hidden></button>
+    </div>
+  </div>
+
+  <div id="settings">
+    <div class="row">
+      <label for="squelch">Squelch</label>
+      <input id="squelch" type="number" min="0" max="9">
+      <button id="setsq">Set</button>
+    </div>
+    <div class="row">
+      <label for="volume">Volume</label>
+      <input id="volume" type="number" min="1" max="36">
+      <button id="setvol">Set</button>
+    </div>
+    <div class="row">
+      <label>Slot</label>
+      <span></span>
+      <button id="toggle">Toggle A/B</button>
+    </div>
+  </div>
+
+  <fieldset>
+    <legend>Mic keys</legend>
+    <div id="keys"></div>
+    <p class="caveat">Not available during PTT/TX - the radio hijacks PA-PD while it
+       is keyed, and nothing on this bus can see the PTT line.</p>
+  </fieldset>
+
+  <div id="msg"></div>
+  <footer>Values come from a cache the server polls; they dim when they go stale.</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const msg = $('msg');
+const STALE = 6;
+let bindings = null;
+
+async function api(path, body) {
+  const opt = body ? {method: 'POST', headers: {'Content-Type': 'application/json'},
+                      body: JSON.stringify(body)} : {};
+  const res = await fetch(path, opt);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${res.status}: ${data.error || 'request failed'}`);
+  return data;
+}
+
+function note(text, bad) {
+  msg.textContent = text;
+  msg.className = text ? (bad ? 'bad' : 'ok') : '';
+}
+
+function tag(id, on, text) {
+  const el = $(id);
+  el.classList.toggle('on', !!on);
+  if (text) el.textContent = text;
+}
+
+async function act(what, fn) {
+  note('working...');
+  try {
+    await fn();
+    note(what + ' ok');
+  } catch (e) {
+    note(e.message, true);
+  }
+  await poll();
+}
+
+function drawKeys(s) {
+  const box = $('keys');
+  if (!bindings) return;
+  if (box.childElementCount !== bindings.keys.length) {
+    box.textContent = '';
+    for (const k of bindings.keys) {
+      const b = document.createElement('button');
+      b.textContent = `${k.key} / ${k.label}`;
+      b.onclick = () => act(k.key, () => api('/keys', {key: k.key}));
+      box.appendChild(b);
+    }
+  }
+  bindings.keys.forEach((k, i) => {
+    const b = box.children[i];
+    const scan = k.key === bindings.scan;
+    b.classList.toggle('on', scan && s.scanning === true);
+    b.classList.toggle('unknown', scan && s.scanning === null);
+    b.title = scan && s.scanning === null ? s.scan_reason : '';
+  });
+}
+
+function drawScan(s) {
+  const el = $('scan');
+  const unknown = s.scanning === null;
+  el.classList.toggle('on', s.scanning === true);
+  el.classList.toggle('unknown', unknown);
+  el.title = unknown ? s.scan_reason : '';
+  el.textContent = unknown ? 'scan ?'
+                 : s.scanning ? 'scan ' + (s.scan_channel || '') : 'scan off';
+}
+
+function overlayText(s) {
+  const head = `Slot ${s.slot} is on memory channel ${s.channel}. Frequency, tone, power `
+             + `and bandwidth writes are refused: they would overwrite the stored channel `
+             + `silently. Squelch, volume and the A/B toggle below still work.`;
+  if (!bindings) return head + ' The mic key bindings have not been read yet.';
+  if (!bindings.vm) return head + ' No mic key is bound to V/M, so switching this slot to'
+                                + ' VFO is impossible from this bus - assign V/M to a P key'
+                                + ' on the radio first.';
+  return head;
+}
+
+function drawOverlay(s) {
+  const memory = !s.vfo;
+  $('overlay').hidden = !memory;
+  for (const el of document.querySelectorAll('#channel input, #channel select, #channel button')) {
+    el.disabled = memory;
+  }
+  if (!memory) return;
+  $('overlaytext').textContent = overlayText(s);
+  const vm = bindings && bindings.vm;
+  $('tovfo').hidden = !vm;
+  if (vm) $('tovfo').textContent = `Press ${vm} to switch slot ${s.slot} to VFO`;
+}
+
+let polling = false;
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    if (!bindings) bindings = await api('/keys');
+    const s = await api('/status');
+    $('ident').textContent = `${s.model} ${s.version} - slot ${s.slot}`;
+    $('freq').textContent = s.frequency === null ? '---.-----'
+                                                 : (s.frequency / 1e6).toFixed(5);
+    $('readout').classList.toggle('stale', s.age > STALE);
+    tag('slot', true, 'slot ' + s.slot);
+    tag('mode', s.vfo, s.vfo ? 'VFO' : 'memory ' + s.channel);
+    tag('cosa', s.cos_a);
+    tag('cosb', s.cos_b);
+    tag('mon', s.monitor);
+    tag('dw', s.dual_watch);
+    drawScan(s);
+    drawKeys(s);
+    drawOverlay(s);
+  } catch (e) {
+    note(e.message, true);
+  } finally {
+    polling = false;
+  }
+}
+
+async function load() {
+  await poll();
+  try {
+    const set = (id, v) => { if (v !== null && v !== undefined) $(id).value = v; };
+    set('squelch', (await api('/squelch')).level);
+    set('volume', (await api('/volume')).level);
+    set('power', (await api('/power')).level);
+    set('bandwidth', (await api('/bandwidth')).hz);
+  } catch (e) {
+    note(e.message, true);
+  }
+}
+
+$('setfreq').onclick = () => act('frequency', () => {
+  const mhz = parseFloat($('mhz').value);
+  if (!isFinite(mhz)) throw new Error('enter a frequency in MHz');
+  return api('/frequency', {hz: Math.round(mhz * 1e5) * 10});
+});
+$('setsq').onclick = () => act('squelch', () => api('/squelch', {level: +$('squelch').value}));
+$('setvol').onclick = () => act('volume', () => api('/volume', {level: +$('volume').value}));
+$('setpwr').onclick = () => act('power', () => api('/power', {level: $('power').value}));
+$('setbw').onclick = () => act('bandwidth', () => api('/bandwidth', {hz: +$('bandwidth').value}));
+$('toggle').onclick = () => act('slot', () => api('/slot', {}));
+$('tovfo').onclick = () => act('VFO', () => api('/mode', {vfo: true}));
+
+load();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

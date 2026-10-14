@@ -1,0 +1,6 @@
+dist/
+coverage.out
+*.uf2
+
+__pycache__/
+*.pyc

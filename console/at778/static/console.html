@@ -1,0 +1,2131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AT-778UV console</title>
+<style>
+:root {
+  --bg:#efece6; --panel:#f8f6f2; --sunk:#e6e2da; --line:#d2cdc3; --line2:#b6b0a4;
+  --ink:#17191c; --ink2:#575d64; --ink3:#8a9098;
+  --lcd:#c9d2c2; --lcd-ink:#14180f; --lcd-dim:#5d6754; --lcd-edge:#a8b2a0;
+  --on:#1c6f36; --on-bg:#d9eadc; --on-line:#8fc3a2;
+  --warn:#8a5600; --warn-bg:#f6e9cd; --warn-line:#d9b571;
+  --unk:#6b6f78; --unk-bg:#e8e6e1;
+  --sel:#27557f; --sel-bg:#dbe6f1;
+  color-scheme: light;
+  --rep:#c3d3e4; --rep2:#e0e9f2; --sat:#e2ddd0; --weak:#dfe4e0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg:#0b0d0f; --panel:#131619; --sunk:#0e1113; --line:#232a2f; --line2:#39424a;
+    --ink:#dde3e8; --ink2:#99a2aa; --ink3:#6a737b;
+    --lcd:#080a09; --lcd-ink:#f0d9a4; --lcd-dim:#8a7548; --lcd-edge:#1e2320;
+    --on:#5ccb7c; --on-bg:#10251a; --on-line:#2d5c3c;
+    --warn:#e2a742; --warn-bg:#2a2011; --warn-line:#6b5222;
+    --unk:#8b939b; --unk-bg:#1a1e21;
+    --sel:#7cb2dd; --sel-bg:#13212e;
+    --rep:#1d3448; --rep2:#152532; --sat:#2a2519; --weak:#1a1f21;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#0b0d0f; --panel:#131619; --sunk:#0e1113; --line:#232a2f; --line2:#39424a;
+  --ink:#dde3e8; --ink2:#99a2aa; --ink3:#6a737b;
+  --lcd:#080a09; --lcd-ink:#f0d9a4; --lcd-dim:#8a7548; --lcd-edge:#1e2320;
+  --on:#5ccb7c; --on-bg:#10251a; --on-line:#2d5c3c;
+  --warn:#e2a742; --warn-bg:#2a2011; --warn-line:#6b5222;
+  --unk:#8b939b; --unk-bg:#1a1e21;
+  --sel:#7cb2dd; --sel-bg:#13212e;
+  --rep:#1d3448; --rep2:#152532; --sat:#2a2519; --weak:#1a1f21;
+}
+
+* { box-sizing:border-box; }
+html, body { height:100%; }
+body { overflow:auto; }
+body {
+  margin:0; background:var(--bg); color:var(--ink);
+  font:13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.mono { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        font-variant-numeric:tabular-nums; }
+button, input, select { font:inherit; color:inherit; }
+button { cursor:pointer; }
+:focus-visible { outline:2px solid var(--sel); outline-offset:1px; }
+
+#app { display:grid; grid-template-rows:auto auto minmax(0,1fr) auto;
+       height:100vh; min-height:44rem; min-width:68rem; }
+
+/* ---------- identity bar ---------- */
+.idbar {
+  display:flex; align-items:center; gap:1.25rem; padding:.45rem .9rem;
+  background:var(--panel); border-bottom:1px solid var(--line);
+}
+.idbar .rig { font-weight:700; letter-spacing:.06em; }
+.idbar .rig span { font-weight:400; color:var(--ink2); letter-spacing:0; }
+.idbar .sp { flex:1; }
+.meta { color:var(--ink2); }
+.meta b { font-weight:600; color:var(--ink); }
+.linkdot { display:inline-block; width:7px; height:7px; border-radius:50%;
+           background:var(--on); vertical-align:1px; margin-right:.35rem; }
+.linkdot.wait { background:none; border:1px solid var(--warn); }
+.linkdot.dead { background:var(--warn); }
+.tool {
+  background:var(--sunk); border:1px solid var(--line); padding:.2rem .5rem;
+  border-radius:2px; color:var(--ink2);
+}
+.tool:hover { border-color:var(--line2); color:var(--ink); }
+.kc { font:600 10px/1 ui-monospace, Menlo, monospace; border:1px solid var(--line2);
+      border-bottom-width:2px; border-radius:2px; padding:2px 3px 1px;
+      color:var(--ink3); margin-left:.35rem; }
+select.tool { padding:.15rem .3rem; }
+.infer { color:var(--ink3); font-style:italic; }
+
+/* ---------- busy bar ---------- */
+#busybar { display:none; background:var(--warn-bg); border-bottom:1px solid var(--warn-line);
+           padding:.5rem .9rem; }
+body.busy #busybar { display:block; }
+.busyrow { display:flex; align-items:baseline; gap:.75rem; }
+.busyrow .what { font-weight:600; color:var(--warn); letter-spacing:.02em; }
+.busyrow .bmeta { color:var(--ink2); }
+.busyrow .sp { flex:1; }
+.bar { height:5px; margin-top:.45rem; background:var(--sunk);
+       border:1px solid var(--warn-line); position:relative; overflow:hidden; }
+.bar i { position:absolute; inset:0 auto 0 0; background:var(--warn); display:block; }
+.bar.indet i { width:30%; animation:sweep 1.4s linear infinite; }
+@keyframes sweep { from { left:-30%; } to { left:100%; } }
+
+/* ---------- main split ---------- */
+main { display:grid; grid-template-columns:minmax(0,1fr) 28rem;
+       gap:1px; background:var(--line); min-height:0; }
+.face { display:grid; grid-template-rows:auto auto auto minmax(0,1fr);
+        gap:1px; background:var(--line); min-height:0; }
+.pane { background:var(--panel); min-width:0; }
+.hdr { display:flex; align-items:center; gap:.6rem; padding:.3rem .8rem;
+       border-bottom:1px solid var(--line); color:var(--ink3);
+       font-size:11px; letter-spacing:.14em; text-transform:uppercase; }
+.hdr .sp { flex:1; }
+
+/* ---------- readout / LCD ---------- */
+.lcd { background:var(--lcd); border:1px solid var(--lcd-edge); margin:.8rem;
+       padding:.7rem .9rem .55rem; display:grid;
+       grid-template-columns:7.5rem minmax(0,1fr) 15rem; gap:0 1.1rem; }
+.act { color:var(--lcd-dim); font:10px/1.4 ui-monospace, Menlo, monospace; letter-spacing:.1em; }
+.act .hd { margin-bottom:.35rem; }
+.actrow { display:flex; align-items:center; gap:.4rem; margin-bottom:3px; }
+.actrow > span { width:.8rem; color:var(--lcd-ink); }
+.cells { display:flex; gap:1px; flex:1; height:13px; }
+.cells i { flex:1; background:var(--lcd-edge); }
+.cells i.on { background:var(--lcd-ink); }
+.cells i.napo { background:none; border-top:1px dotted var(--lcd-dim); }
+.cells i.now { outline:1px solid var(--lcd-ink); outline-offset:0; }
+.act .ft { display:flex; justify-content:space-between; margin-top:2px; padding-left:1.2rem; }
+.slots { display:grid; gap:.3rem; align-content:start; }
+.slot { border:1px solid var(--lcd-edge); padding:.25rem .4rem; display:flex; cursor:pointer;
+        gap:.4rem; align-items:baseline; color:var(--lcd-dim); }
+.slot .letter { font:700 17px/1 ui-monospace, Menlo, monospace; }
+.slot .st { font-size:11px; letter-spacing:.08em; }
+.slot.active { color:var(--lcd-ink); border-color:var(--lcd-ink); }
+.slot .note { font-size:10px; margin-left:auto; letter-spacing:.04em; }
+
+.freqwrap { display:flex; align-items:flex-end; gap:.5rem; }
+.freq { display:flex; align-items:baseline; color:var(--lcd-ink);
+        font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-variant-numeric:tabular-nums; font-size:clamp(38px, 3.8vw, 70px); line-height:1;
+        letter-spacing:-.01em; user-select:none; }
+.freq.commanded { color:var(--warn); }
+.freq.unconf .dgt { text-decoration:underline dashed; text-underline-offset:.1em; }
+.freq.waiting { opacity:.45; }
+.dgt { position:relative; width:.62em; text-align:center; }
+.dgt.tail { font-size:.62em; color:var(--lcd-dim); }
+.freq.commanded .dgt.tail { color:var(--warn); opacity:.7; }
+.dgt .hit { position:absolute; left:0; right:0; height:50%; cursor:pointer; }
+.dgt .hit.up { top:0; } .dgt .hit.dn { bottom:0; }
+.dgt .hit::after { content:""; position:absolute; left:50%; width:0; height:0;
+  transform:translateX(-50%); opacity:0; border-left:4px solid transparent;
+  border-right:4px solid transparent; }
+.dgt .hit.up::after { top:-3px; border-bottom:5px solid var(--lcd-ink); }
+.dgt .hit.dn::after { bottom:-3px; border-top:5px solid var(--lcd-ink); }
+.dgt:hover .hit::after { opacity:.8; }
+.dgt .hit.blocked { cursor:not-allowed; }
+.dgt:hover .hit.blocked::after { opacity:.18; }
+.dgt.sel::before { content:""; position:absolute; left:6%; right:6%; bottom:-.06em;
+                   height:3px; background:var(--lcd-ink); }
+.dot { width:.34em; text-align:center; }
+.unit { color:var(--lcd-dim); font:600 15px/1 ui-monospace, Menlo, monospace;
+        letter-spacing:.08em; padding-bottom:.55rem; }
+.mrname { color:var(--lcd-ink); font:600 21px/1 ui-monospace, Menlo, monospace;
+          letter-spacing:.1em; padding-bottom:.5rem; display:block; }
+.mrname small { display:block; font-size:10px; letter-spacing:.14em;
+                color:var(--lcd-dim); margin-bottom:.25rem; font-weight:400; }
+
+/* annunciators */
+.annu { grid-column:2; display:flex; flex-wrap:wrap; gap:.3rem .45rem; margin-top:.6rem; }
+.an { border:1px solid var(--lcd-edge); color:var(--lcd-dim); padding:.1rem .35rem;
+      font:600 10px/1.5 ui-monospace, Menlo, monospace; letter-spacing:.1em; }
+.an.lit { color:var(--lcd-ink); border-color:var(--lcd-ink);
+           background:color-mix(in srgb, var(--lcd-ink) 14%, transparent); }
+.an.unk { border-style:dashed; }
+.an.val { letter-spacing:.04em; color:var(--lcd-ink); border-color:var(--lcd-edge); }
+.an .v { color:var(--lcd-ink); }
+.an.napo { opacity:.45; }
+
+.underlcd { display:flex; align-items:center; gap:.7rem; padding:0 .8rem .7rem;
+            flex-wrap:wrap; }
+#entry { width:11rem; background:var(--sunk); border:1px solid var(--line2);
+         padding:.3rem .45rem; border-radius:2px; letter-spacing:.06em; }
+.hint { color:var(--ink3); font-size:12px; }
+.cmdline { color:var(--warn); font-size:12px; display:flex; align-items:center; gap:.4rem;
+           visibility:hidden; }
+.cmdline.show { visibility:visible; }
+.cmdline::before { content:""; width:6px; height:6px; background:var(--warn); border-radius:50%; }
+.cmdline.unconf::before { background:none; border:1px solid var(--warn); }
+
+#memnote { display:flex; align-items:center; gap:.6rem; margin:0 .8rem .75rem;
+           padding:.4rem .6rem; background:var(--warn-bg);
+           border-left:3px solid var(--warn); color:var(--ink2); font-size:12px; }
+#memnote[hidden] { visibility:hidden; }
+#memnote { min-height:1.9rem; }
+#mrname[hidden] { visibility:hidden; display:block; }
+#tovfo[hidden] { visibility:hidden; display:inline-block; }
+#memnote b { color:var(--warn); letter-spacing:.14em; font-size:11px; flex:none; }
+#memnote button { margin-left:auto; flex:none; }
+body.memmode .freq { opacity:.92; }
+body.memmode .dgt .hit { cursor:not-allowed; }
+body.memmode .dgt:hover .hit::after { opacity:.15; }
+body.memmode .dgt.sel::before { background:var(--lcd-dim); }
+body.busy #refresh, body.busy #copylink { opacity:.45; pointer-events:none; }
+
+/* ---------- tuning scale ---------- */
+.scale { padding:.55rem .8rem .7rem; }
+.spans { display:grid; grid-template-columns:1fr 1fr; gap:.8rem; margin-bottom:.55rem; }
+.span { cursor:pointer; }
+.span .lbl { display:flex; justify-content:space-between; color:var(--ink3);
+             font-size:11px; letter-spacing:.06em; margin-bottom:2px; }
+.span .track { position:relative; height:13px; background:var(--sunk);
+               border:1px solid var(--line); }
+.span .ham { position:absolute; top:0; bottom:0; background:var(--rep2);
+             border-left:1px solid var(--line2); border-right:1px solid var(--line2); }
+.span .view { position:absolute; top:-2px; bottom:-2px; border:1px solid var(--sel);
+              background:color-mix(in srgb, var(--sel) 12%, transparent); }
+.span .mk { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--ink); }
+.span.off { opacity:.55; }
+.span.off .mk { display:none; }
+
+.ruler { position:relative; height:90px; background:var(--sunk);
+         border:1px solid var(--line); overflow:hidden; }
+.seg { position:absolute; top:0; height:34px; border-right:1px solid var(--line);
+       overflow:hidden; padding:2px 3px; font-size:10px; color:var(--ink2);
+       letter-spacing:.02em; white-space:nowrap; }
+.seg.rep-out { background:var(--rep); }
+.seg.rep-in  { background:var(--rep2); }
+.seg.simplex { background:transparent; }
+.seg.weak    { background:var(--weak); }
+.seg.sat     { background:var(--sat); }
+.seg b { font-weight:600; color:var(--ink); }
+.tick { position:absolute; top:34px; width:1px; background:var(--line2); height:5px; }
+.tick.maj { height:9px; background:var(--ink3); }
+.tlbl { position:absolute; top:45px; transform:translateX(-50%); font-size:10px;
+        color:var(--ink3); }
+.pip { position:absolute; top:59px; transform:translateX(-50%); font-size:10px;
+       color:var(--sel); white-space:nowrap; cursor:pointer; }
+.pip.r2 { top:73px; }
+.pip::before { content:"\25B2"; display:block; text-align:center; font-size:8px; line-height:6px; }
+.pip.bare { width:7px; height:7px; top:60px; }
+.pip.bare::before { content:"\25B2"; }
+.cursor { position:absolute; top:0; bottom:0; width:0; border-left:2px solid var(--ink); }
+.cursor.commanded { border-color:var(--warn); border-left-style:dashed; }
+.cursor.unconf { border-left-style:dotted; }
+.cursor::after { content:""; position:absolute; top:0; left:-5px; border-left:5px solid transparent;
+                 border-right:5px solid transparent; border-top:7px solid var(--ink); }
+.cursor.commanded::after { border-top-color:var(--warn); }
+.zoom { display:flex; gap:.25rem; align-items:center; }
+.zoom button { background:none; border:1px solid var(--line); padding:.1rem .35rem;
+               color:var(--ink3); border-radius:2px; font-size:11px; }
+.zoom button[aria-pressed="true"] { background:var(--sel-bg); border-color:var(--sel); color:var(--ink); }
+.plannote { color:var(--ink3); font-size:11px; margin-top:.35rem; }
+
+/* ---------- control banks ---------- */
+.banks { display:grid; grid-template-columns:1fr 1fr 1fr; gap:1px; background:var(--line); }
+.bank { background:var(--panel); padding:.55rem .8rem .7rem; }
+.bank h3 { margin:0 0 .5rem; font:600 11px/1 sans-serif; letter-spacing:.14em;
+           text-transform:uppercase; color:var(--ink3); }
+.ctl { display:grid; grid-template-columns:3.6rem minmax(0,1fr) auto; gap:.5rem;
+       align-items:center; margin-bottom:.5rem; }
+.ctl > label { color:var(--ink2); font-size:12px; }
+.ctl .num { color:var(--ink); min-width:3.2rem; text-align:right; font-size:13px; }
+.ctl .num.commanded { color:var(--warn); }
+.ctl .num.unconf, .seg3 button.unconf { text-decoration:underline dashed; }
+input[type=range] { width:100%; accent-color:var(--sel); height:18px; }
+.seg3 { display:flex; }
+.seg3 button { flex:1; background:var(--sunk); border:1px solid var(--line);
+               margin-left:-1px; padding:.25rem 0; color:var(--ink2); font-size:12px; }
+.seg3 button:first-child { margin-left:0; }
+.seg3 button[aria-pressed="true"] { background:var(--sel-bg); border-color:var(--sel);
+                                    color:var(--ink); font-weight:600; position:relative; z-index:1; }
+.seg3 button.commanded { background:var(--warn-bg); border-color:var(--warn-line); color:var(--warn); }
+.ro { display:flex; justify-content:space-between; padding:.18rem 0;
+      border-bottom:1px dotted var(--line); color:var(--ink2); font-size:12px; }
+.ro b { font-weight:600; color:var(--ink); }
+.why { color:var(--ink3); font-size:11px; margin:.35rem 0 0; }
+.why.warn { color:var(--warn); }
+
+.blocked .ctl .num, .blocked .seg3, .blocked input, .blocked .stepper,
+.blocked .ctl select, .blocked .ctl .tool, .blocked .ro b { opacity:.42; }
+.blocked .seg3 button, .blocked input, .blocked .stepper button,
+.blocked select, .blocked .ctl button { pointer-events:none; }
+.bank.blocked h3::after { content:" · locked"; color:var(--warn); letter-spacing:.04em; }
+
+.stepper { display:flex; gap:.25rem; }
+.stepper button { width:1.6rem; background:var(--sunk); border:1px solid var(--line);
+                  border-radius:2px; color:var(--ink2); }
+
+/* ---------- mic keys ---------- */
+.keys { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:.6rem;
+        padding:.7rem .8rem; align-content:start; }
+.key { background:var(--sunk); border:1px solid var(--line2);
+       box-shadow:inset 0 1px 0 color-mix(in srgb, var(--panel) 80%, transparent),
+                  inset 0 -2px 0 color-mix(in srgb, var(--line) 70%, transparent);
+       border-radius:3px; padding:.5rem .55rem .45rem; text-align:left;
+       display:grid; gap:.15rem; }
+.key:active { box-shadow:inset 0 2px 3px color-mix(in srgb, var(--line2) 60%, transparent); }
+.key .silk { font:600 10px/1 ui-monospace, Menlo, monospace; letter-spacing:.2em; color:var(--ink3); }
+.key .fn { font:700 16px/1.15 ui-monospace, Menlo, monospace; letter-spacing:.06em; }
+.key .sub { font-size:11px; color:var(--ink3); display:flex; align-items:center; gap:.3rem; }
+.lamp { width:8px; height:8px; border-radius:50%; border:1px solid var(--ink3); flex:none; }
+.lamp.on { background:var(--on); border-color:var(--on); box-shadow:0 0 5px var(--on); }
+.lamp.unk { border-style:dashed; border-color:var(--warn); }
+.key.momentary { border-style:dashed; }
+.key[disabled] { opacity:.45; pointer-events:none; }
+
+/* ---------- bottom split: keys + log ---------- */
+.bottom { display:grid; grid-template-columns:36rem minmax(0,1fr); gap:1px;
+          background:var(--line); min-height:0; }
+.logwrap { display:grid; grid-template-rows:auto minmax(0,1fr); min-height:0; }
+.logrows { overflow:auto; padding:.3rem 0 .5rem; }
+.lgr { display:grid; grid-template-columns:5.2rem 4.6rem minmax(0,1fr); gap:.6rem;
+       padding:.12rem .8rem; font-size:12px; color:var(--ink2); }
+.lgr .t { color:var(--ink3); }
+.lgr .k { font:600 10px/1.6 ui-monospace, Menlo, monospace; letter-spacing:.1em; }
+.lgr.cmd .k { color:var(--warn); }
+.lgr.ok  .k { color:var(--on); }
+.lgr.ref .k { color:var(--warn); }
+.lgr.rig .k { color:var(--sel); }
+.lgr b { color:var(--ink); font-weight:600; }
+
+/* ---------- address book ---------- */
+.book { display:grid; grid-template-rows:auto auto minmax(0,1fr) auto; min-height:0;
+        background:var(--panel); }
+.bookbar { display:flex; gap:.4rem; align-items:center; padding:.45rem .6rem;
+           border-bottom:1px solid var(--line); }
+#filter { flex:1; background:var(--sunk); border:1px solid var(--line2);
+          border-radius:2px; padding:.28rem .45rem; }
+.chk { display:flex; align-items:center; gap:.25rem; color:var(--ink3); font-size:11px; }
+.rows { overflow:auto; min-height:0; }
+.row { display:grid; grid-template-columns:2.2rem 1.4rem 4.6rem 6.4rem minmax(0,1fr);
+       gap:.4rem; align-items:center; padding:.22rem .6rem; cursor:pointer;
+       border-bottom:1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.row:hover { background:var(--sunk); }
+.row.sel { background:var(--sel-bg); box-shadow:inset 3px 0 0 var(--sel); }
+.row.here { box-shadow:inset 3px 0 0 var(--on); }
+.row.here.sel { box-shadow:inset 3px 0 0 var(--on), inset 0 0 0 1px var(--sel); }
+.row .n { color:var(--ink3); font-size:11px; text-align:right; }
+.row .here-mk { color:var(--on); font-size:10px; }
+.row .nm { font-weight:600; letter-spacing:.04em; }
+.row .nm.blank { font-weight:400; color:var(--ink3); font-style:italic; letter-spacing:0; }
+.row .fq { color:var(--ink); }
+.row .fl { display:flex; gap:.25rem; }
+.fl span { font:600 9px/1.6 ui-monospace, Menlo, monospace; letter-spacing:.08em;
+           border:1px solid var(--line2); color:var(--ink3); padding:0 .2rem; border-radius:2px; }
+.fl span.s { color:var(--on); border-color:var(--on-line); }
+.grp { position:sticky; top:0; background:var(--panel); border-bottom:1px solid var(--line);
+       padding:.2rem .6rem; color:var(--ink3); font-size:10px; letter-spacing:.14em;
+       text-transform:uppercase; }
+.detail { border-top:1px solid var(--line); padding:.5rem .6rem; min-height:6.2rem; }
+.detail .none { color:var(--ink3); }
+.detail .dgrid { display:grid; grid-template-columns:auto auto; gap:.1rem .9rem;
+                 margin:.3rem 0 .45rem; font-size:12px; color:var(--ink2); }
+.detail .dgrid b { color:var(--ink); font-weight:600; }
+.acts { display:flex; gap:.4rem; flex-wrap:wrap; }
+.acts button { background:var(--sunk); border:1px solid var(--line2); border-radius:2px;
+               padding:.25rem .5rem; }
+.acts button:disabled { opacity:.45; cursor:not-allowed; }
+.bookfoot { border-top:1px solid var(--line); padding:.35rem .6rem; color:var(--ink3);
+            font-size:11px; display:flex; gap:.5rem; align-items:center; }
+
+/* ---------- status bar ---------- */
+.status { display:flex; align-items:center; gap:1rem; padding:.35rem .9rem;
+          background:var(--panel); border-top:1px solid var(--line); color:var(--ink2);
+          font-size:12px; }
+.status .sp { flex:1; }
+.ages { display:flex; gap:.75rem; }
+.ages i { font-style:normal; color:var(--ink3); }
+.ages b { font-weight:600; color:var(--ink); }
+.ages b.old { color:var(--warn); }
+#msg { min-width:16rem; }
+#msg.warn { color:var(--warn); }
+#msg.ok { color:var(--on); }
+.never { color:var(--ink3); }
+
+/* busy dimming */
+body.busy .lcd, body.busy .scale, body.busy .banks, body.busy .keys, body.busy .rows { opacity:.55; }
+body.busy .face button, body.busy .face input, body.busy .keys button,
+body.busy .acts button, body.busy #entry { pointer-events:none; }
+body.busy .freq { color:var(--lcd-dim); }
+
+/* the server is not answering: nothing on screen is known */
+body.offline .lcd, body.offline .scale, body.offline .banks, body.offline .keys,
+body.offline .rows { opacity:.6; }
+body.offline .face button, body.offline .face input, body.offline .keys button,
+body.offline .acts button, body.offline #entry { pointer-events:none; }
+
+/* narrower desktops: keep everything, just restack */
+@media (max-width:1560px) {
+  .lcd { grid-template-columns:7.5rem minmax(0,1fr); }
+  .act { grid-column:2; margin-top:.6rem; }
+  main { grid-template-columns:minmax(0,1fr) 24rem; }
+  .bottom { grid-template-columns:28rem minmax(0,1fr); }
+}
+@media (max-width:1180px) {
+  .banks { grid-template-columns:1fr 1fr; }
+  .bottom { grid-template-columns:minmax(0,1fr); }
+}
+
+/* legend */
+#legend { position:fixed; right:1rem; bottom:2.6rem; width:28rem; background:var(--panel);
+          border:1px solid var(--line2); padding:.7rem .9rem; display:none; z-index:20; }
+#legend.show { display:block; }
+#legend h4 { margin:.6rem 0 .25rem; font:600 11px/1 sans-serif; letter-spacing:.14em;
+             text-transform:uppercase; color:var(--ink3); }
+#legend h4:first-child { margin-top:0; }
+.lg { display:grid; grid-template-columns:5.5rem 1fr; gap:.1rem .6rem; font-size:12px; }
+.lg i { font-style:normal; color:var(--ink2); }
+#legend .foot { margin-top:.6rem; color:var(--ink3); font-size:11px; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div class="idbar">
+    <div class="rig" id="rig">&mdash;<span id="rigver"></span></div>
+    <div class="meta"><span class="linkdot wait" id="linkdot"></span><span id="buslink">connecting</span>
+      &middot; <span class="mono" id="busport">&mdash;</span> 9600&nbsp;8N1</div>
+    <div class="meta" id="opwrap" hidden>op <b id="ophandle"></b></div>
+    <div class="sp"></div>
+    <div class="meta">band <b id="bandcode">&mdash;</b> <span class="mono" id="bandspans">&mdash;</span></div>
+    <span class="infer" id="plansrc" title="Band plan segments are station configuration, set on the server command line with --bandplan. The radio reports its band, never a region.">plan: reading</span>
+    <button class="tool" id="refresh">Refresh channels<span class="kc">&#8679;R</span></button>
+    <button class="tool" id="copylink">Copy link<span class="kc">&#8679;L</span></button>
+    <button class="tool" id="theme">Dark<span class="kc">&#8679;T</span></button>
+    <button class="tool" id="help">Shortcuts<span class="kc">?</span></button>
+  </div>
+
+  <div id="busybar" aria-live="polite">
+    <div class="busyrow">
+      <span class="what" id="busywhat"></span>
+      <span class="bmeta mono" id="busydetail"></span>
+      <span class="sp"></span>
+      <span class="bmeta">console locked &middot; readings below are frozen and ageing</span>
+      <span class="bmeta mono" id="busyeta"></span>
+    </div>
+    <div class="bar" id="busybartrack"><i id="busybarfill" style="width:0%"></i></div>
+  </div>
+
+  <main>
+    <section class="face">
+
+      <!-- ===== readout ===== -->
+      <div class="pane">
+        <div class="hdr">receiver <span class="sp"></span>
+          <span id="recordage" class="mono"></span></div>
+        <div class="lcd">
+          <div class="slots">
+            <div class="slot active" id="slotA" title="the selected slot owns the record below - click the other to select it (b)">
+              <span class="letter">A</span><span class="st" id="slotAst">&mdash;</span>
+            </div>
+            <div class="slot" id="slotB" title="the selected slot owns the record below - click the other to select it (b)">
+              <span class="letter">B</span><span class="st" id="slotBst">&mdash;</span>
+            </div>
+            <div class="an" style="text-align:center" id="dwan">DW &mdash;</div>
+          </div>
+
+          <div>
+            <div class="freqwrap">
+              <div class="freq mono" id="freq" tabindex="0" role="spinbutton"
+                   aria-label="frequency in megahertz"></div>
+              <div class="unit">MHz</div>
+              <div class="mrname" id="mrname" hidden><small>CHANNEL</small><span id="mrnametext"></span></div>
+            </div>
+            <div class="annu" id="annu"></div>
+          </div>
+
+          <div class="act">
+            <div class="hd">CARRIER &middot; LAST 5 MIN</div>
+            <div class="actrow"><span>A</span><div class="cells" id="actA"></div></div>
+            <div class="actrow"><span>B</span><div class="cells" id="actB"></div></div>
+            <div class="ft"><span>&minus;5 MIN</span><span>NOW</span></div>
+          </div>
+        </div>
+
+        <div class="underlcd">
+          <input id="entry" class="mono" placeholder="145.5375 or gb3bc" aria-label="tune to frequency or memory name">
+          <span class="hint">Enter tunes &middot; <span class="kc">f</span> focus &middot;
+            <span class="kc">&larr;&rarr;</span> digit &middot; <span class="kc">&uarr;&darr;</span> step
+            &middot; <span class="kc">&#8679;&uarr;&darr;</span> <span id="stephint">2.5&nbsp;kHz</span></span>
+          <span class="sp" style="flex:1"></span>
+          <span class="cmdline" id="cmdline">commanded &mdash; waiting for the radio to confirm</span>
+        </div>
+
+        <div id="memnote" hidden>
+          <b>MEMORY MODE</b>
+          <span id="memtext"></span>
+          <button class="tool" id="tovfo">Switch to VFO<span class="kc">v</span></button>
+        </div>
+      </div>
+
+      <!-- ===== tuning scale ===== -->
+      <div class="pane scale">
+        <div class="spans">
+          <div class="span" id="span0" data-span="0">
+            <div class="lbl"><span id="span0lbl">SPAN 1</span><span class="mono">VHF</span></div>
+            <div class="track"><i class="ham"></i><i class="view"></i><i class="mk"></i></div>
+          </div>
+          <div class="span" id="span1" data-span="1">
+            <div class="lbl"><span id="span1lbl">SPAN 2</span><span class="mono">UHF</span></div>
+            <div class="track"><i class="ham"></i><i class="view"></i><i class="mk"></i></div>
+          </div>
+        </div>
+        <div class="ruler" id="ruler"></div>
+        <div style="display:flex; align-items:center; gap:.7rem; margin-top:.35rem">
+          <div class="zoom" id="zoom">
+            <span class="plannote" style="color:var(--ink3);font-size:11px">window</span>
+            <button data-w="200000">200 kHz</button>
+            <button data-w="1000000" aria-pressed="true">1 MHz</button>
+            <button data-w="5000000">5 MHz</button>
+            <button data-w="0">whole span</button>
+          </div>
+          <span class="sp" style="flex:1"></span>
+          <span class="plannote" id="planote"></span>
+        </div>
+      </div>
+
+      <!-- ===== control banks ===== -->
+      <div class="banks">
+        <div class="bank" id="bankAudio">
+          <h3>audio &amp; squelch</h3>
+          <div class="ctl">
+            <label for="vol">Volume</label>
+            <input type="range" id="vol" min="1" max="36" value="1">
+            <span class="num mono" id="volnum">&mdash;</span>
+          </div>
+          <div class="ctl">
+            <label for="sql">Squelch</label>
+            <input type="range" id="sql" min="0" max="9" value="0">
+            <span class="num mono" id="sqlnum">&mdash;</span>
+          </div>
+          <p class="why"><span class="kc">-</span><span class="kc">=</span> volume,
+            <span class="kc">[</span><span class="kc">]</span> squelch. One write per
+            0.5&nbsp;s, so a drag sends once you let go.</p>
+        </div>
+
+        <div class="bank" id="bankTx">
+          <h3>transmit</h3>
+          <div class="ctl">
+            <label>Power</label>
+            <div class="seg3" id="pwr">
+              <button data-v="low">Low</button>
+              <button data-v="medium">Med</button>
+              <button data-v="high">High</button>
+            </div>
+            <span></span>
+          </div>
+          <div class="ctl">
+            <label>Width</label>
+            <div class="seg3" id="bw">
+              <button data-v="12500">12.5</button>
+              <button data-v="20000">20</button>
+              <button data-v="25000">25</button>
+            </div>
+            <span class="num mono">kHz</span>
+          </div>
+          <p class="why" id="txwhy">The radio never reports that it is transmitting &mdash;
+            PTT is a discrete pin this bus cannot see.</p>
+        </div>
+
+        <div class="bank" id="bankRep">
+          <h3>repeater</h3>
+          <div class="ro"><span>Shift</span><b id="dupval">&mdash;</b></div>
+          <div class="ro"><span>Tone TX</span><b id="tonetx">&mdash;</b></div>
+          <div class="ro"><span>Tone RX</span><b id="tonerx">&mdash;</b></div>
+          <p class="why">Shift is shown, never set: a write forces the direction negative and
+            nothing on this bus can undo that.</p>
+        </div>
+      </div>
+
+      <!-- ===== mic keys + log ===== -->
+      <div class="bottom">
+        <div class="pane">
+          <div class="hdr">microphone keys <span class="sp"></span>
+            <span>from the codeplug</span></div>
+          <div class="keys" id="keys"></div>
+          <p class="why" style="padding:0 .8rem .7rem">A press is a <b>toggle</b>, not a set, and the
+            radio hijacks these keys while it is keyed &mdash; we cannot see PTT, so a press sent
+            during a transmission is lost. A press made while the rig is in a menu is
+            <b>queued</b> and fires when it returns. State here comes from the codeplug rotation
+            and can lag a press by up to 3.2&nbsp;s.</p>
+          <div class="unbound">
+            <div class="hdr" style="border-top:1px solid var(--line)">not reachable on this radio</div>
+            <p class="why" style="padding:.4rem .8rem .8rem" id="unboundtext"></p>
+          </div>
+        </div>
+        <div class="pane logwrap">
+          <div class="hdr">log <span class="sp"></span>
+            <span>what was commanded, what the radio confirmed</span></div>
+          <div class="logrows" id="log"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== address book ===== -->
+    <aside class="book">
+      <div class="hdr">memories <span class="sp"></span><span id="occcount">reading</span></div>
+      <div class="bookbar">
+        <input id="filter" placeholder="filter by name, number or frequency" aria-label="filter memories">
+        <span class="kc">/</span>
+        <label class="chk"><input type="checkbox" id="fscan"> scan list</label>
+        <label class="chk"><input type="checkbox" id="fempty"> empty</label>
+      </div>
+      <div class="rows" id="rows"></div>
+      <div class="detail" id="detail"></div>
+      <div class="bookfoot">
+        <span id="cachenote"></span>
+        <span class="sp" style="flex:1"></span>
+        <span>read&#8209;only &mdash; this console never writes a memory</span>
+      </div>
+    </aside>
+  </main>
+
+  <div class="status">
+    <span id="msg" aria-live="polite"></span>
+    <span class="sp"></span>
+    <span class="ages" id="ages"></span>
+    <span class="never">no S&#8209;meter, no transmit state, no audio on this bus</span>
+  </div>
+</div>
+
+<div id="legend">
+  <h4>tuning</h4>
+  <div class="lg">
+    <i>&larr; &rarr;</i><span>select a digit of the readout</span>
+    <i>&uarr; &darr;</i><span>step that digit</span>
+    <i>&#8679;&uarr; &#8679;&darr;</i><span>step by the rig's own channel step</span>
+    <i>f</i><span>frequency entry &mdash; Enter commits, Escape abandons</span>
+  </div>
+  <h4>memories</h4>
+  <div class="lg">
+    <i>/</i><span>filter</span>
+    <i>&uarr; &darr;</i><span>move the selection (filter focused)</span>
+    <i>Enter</i><span>tune the VFO to the selected memory</span>
+    <i>Escape</i><span>clear filter, focus back to the readout</span>
+  </div>
+  <h4>state</h4>
+  <div class="lg" id="lgstate">
+    <i>1 2 3 4</i><span>press PA PB PC PD</span>
+    <i>v</i><span id="lgvm">VFO / memory</span>
+    <i>b</i><span>A / B slot</span>
+    <i>[ ]</i><span>squelch down / up</span>
+    <i>- =</i><span>volume down / up</span>
+    <i>&#8679;R</i><span>refresh memories (locks the console)</span>
+    <i>&#8679;T</i><span>light / dark</span>
+    <i>?</i><span>this panel</span>
+  </div>
+  <p class="foot"><b>Space does nothing.</b> It is the transmit key in half the software on
+    your desk and this console cannot key the radio. Shortcuts never fire while a text field
+    has focus. <label class="chk" style="display:inline-flex"><input type="checkbox" id="nokeys"> turn single&#8209;key shortcuts off</label></p>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+const BANDS = {
+  0: [[144000000, 148000000], [430000000, 440000000]],
+  1: [[136000000, 174000000], [400000000, 490000000]],
+  2: [[144000000, 146000000], [430000000, 440000000]]
+};
+const WIDEST = 1;
+const SLOTS = 200;
+const DEFAULT_STEP = 2500;
+const TICK = 1000;
+const OFFLINE_TICK = 3000;
+const WRITE_GAP = 600;
+const SLIDE_DEBOUNCE = 450;
+const CONFIRM_WAIT = 10000;
+const CONFIRM_DROP = 20000;
+const NET_DEAD = 3;
+const CELLS = 60;
+const CELL_MS = 5000;
+const BOOT_WAIT = 500;
+const BOOT_WAIT_MAX = 10000;
+const STALE = {status: 3, settings: 8, live: 8, record: 8};
+
+const FUNCTIONS = {
+  0x02: {l: "V/M",  full: "VFO / memory",   read: "vfo"},
+  0x03: {l: "SQL",  full: "squelch",        read: "sql"},
+  0x04: {l: "VOL",  full: "volume",         read: "vol"},
+  0x05: {l: "POW",  full: "transmit power", read: "power"},
+  0x06: {l: "CDT",  full: "tone squelch"},
+  0x07: {l: "REV",  full: "reverse",        momentary: true},
+  0x08: {l: "SCN",  full: "scan",           read: "scan"},
+  0x09: {l: "CAL",  full: "call",           momentary: true},
+  0x0a: {l: "TALK", full: "talk around",    momentary: true},
+  0x0b: {l: "BND",  full: "band",           momentary: true},
+  0x0c: {l: "SFT",  full: "repeater shift"},
+  0x0d: {l: "MON",  full: "monitor",        read: "mon"},
+  0x0e: {l: "DIR",  full: "direct",         momentary: true},
+  0x0f: {l: "TRF",  full: "tone burst",     momentary: true},
+  0x10: {l: "RDW",  full: "dual watch",     read: "dw"},
+  0x11: {l: "VOX",  full: "vox"}
+};
+const FUNC_VM = 0x02;
+const RECORD_FIELDS = ["hz", "power", "bw"];
+const RANGES = {vol: "#vol", sql: "#sql"};
+const NAMED = {hz: "the frequency", vol: "the volume", sql: "the squelch",
+               power: "the transmit power", bw: "the bandwidth"};
+
+/* ---------------- state ---------------- */
+const S = {
+  ready: false, netfail: 0, offline: false,
+  model: null, version: null, handle: null, port: null, band: null,
+  busy: null, health: null,
+  slot: null, vfo: null, channel: null, other: null, recordFor: null,
+  hz: null, name: null, step: null,
+  cosA: null, cosB: null, mon: null, dw: null, scan: null, scanCh: null, scanReason: null,
+  vol: null, sql: null, power: null, bw: null,
+  duplex: null, offset: null, toneTx: null, toneRx: null,
+  ages: {}, keys: null, vm: null, scanKey: null,
+  channels: null, book: null, chError: null, chRev: 0,
+  plan: {bands: [], source: null, error: null},
+  sel: 4, win: 1000000, centre: null, bookSel: null, cmd: {}
+};
+
+/* ---------------- helpers ---------------- */
+const limits = () => BANDS[S.band === null ? WIDEST : S.band] || BANDS[WIDEST];
+const inBand = hz => limits().some(([a, b]) => hz >= a && hz <= b);
+const spanOf = hz => limits().findIndex(([a, b]) => hz >= a && hz <= b);
+const mhz = hz => (hz / 1e6).toFixed(5);
+const khz = hz => (Math.abs(hz) / 1000).toFixed(1);
+const step = () => S.step || DEFAULT_STEP;
+const clock = () => new Date().toLocaleTimeString([], {hour12: false});
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g,
+  c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const val = f => (f in S.cmd ? S.cmd[f].value : S[f]);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const busDead = () => !!(S.health && S.health.ok === false);
+const named = f => NAMED[f] || f;
+
+function tierStale(tier) {
+  const v = S.ages[tier];
+  return v === undefined || v === null || v > STALE[tier];
+}
+
+function held(field) {
+  const el = RANGES[field] && $(RANGES[field]);
+  return !!el && (!!dragging[field] || el === document.activeElement);
+}
+
+const shown = field => held(field) ? +$(RANGES[field]).value : val(field);
+
+function spanLabel(i) {
+  const [lo, hi] = limits()[i];
+  return (lo / 1e6).toFixed(0) + "–" + (hi / 1e6).toFixed(0) + " MHz";
+}
+
+function toneText(mode, tenths, dcs) {
+  if (mode === "ctcss" && tenths != null) return "CTCSS " + (tenths / 10).toFixed(1);
+  if (mode === "dcs" && dcs) return "DCS " + String(dcs.code).padStart(3, "0") + (dcs.invert ? " inv" : "");
+  if (mode == null) return "—";
+  return "off";
+}
+
+function rowTone(side) {
+  if (!side || !side.mode || side.mode === "off") return "off";
+  if (side.mode === "ctcss") return "CTCSS " + (side.tone / 10).toFixed(1);
+  return "DCS " + String(side.tone).padStart(3, "0") + (side.invert ? " inv" : "");
+}
+
+const shiftOf = c => c.duplex === "-" ? -(c.offset_hz || 0)
+                   : c.duplex === "+" ? (c.offset_hz || 0) : 0;
+
+function logline(kind, tag, text) {
+  const row = document.createElement("div");
+  row.className = "lgr " + kind;
+  row.innerHTML = `<span class="t mono">${clock()}</span><span class="k">${esc(tag)}</span><span>${text}</span>`;
+  const box = $("#log");
+  box.insertBefore(row, box.firstChild);
+  while (box.childElementCount > 150) box.lastElementChild.remove();
+}
+
+function note(text, kind, tag) {
+  const m = $("#msg");
+  m.textContent = text ? clock() + "  " + text : "";
+  m.className = kind || "";
+  clearTimeout(note.t);
+  if (text) {
+    logline(kind === "ok" ? "ok" : kind === "warn" ? "cmd" : "rig",
+            tag || (kind === "ok" ? "CONFIRM" : kind === "warn" ? "NOTICE" : "INFO"), esc(text));
+    note.t = setTimeout(() => { m.textContent = ""; m.className = ""; }, 9000);
+  }
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {}
+    : {method: "POST", headers: {"Content-Type": "application/json"},
+       body: JSON.stringify(body)};
+  let res;
+  try {
+    res = await fetch(path, opt);
+  } catch (e) {
+    S.netfail++;
+    if (S.netfail >= NET_DEAD) goOffline();
+    return {net: false, code: 0, data: {}};
+  }
+  S.netfail = 0;
+  if (S.offline) recovered();
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = {}; }
+  return {net: true, ok: res.ok, code: res.status, data: data};
+}
+
+const FAILURE = {
+  400: "the value was refused as invalid",
+  404: "this page asked for an endpoint the server does not have",
+  405: "this page used the wrong method on an endpoint",
+  409: "the radio refused it",
+  423: "the bus is busy",
+  429: "the write throttle was hit",
+  500: "the server hit an unexpected error",
+  502: "the bus failed",
+  503: "the radio has not been read yet"
+};
+
+function fail(what, res) {
+  if (!res.net) { note(what + ": the server is not answering", "warn", "OFFLINE"); return; }
+  const text = res.data.error || FAILURE[res.code] || ("HTTP " + res.code);
+  if (res.code === 423) {
+    S.busy = {op: res.data.op, what: res.data.what, detail: res.data.detail,
+              done: res.data.done, total: res.data.total, started: res.data.started};
+    render();
+    pulseBusy();
+    note(what + " was dropped, not queued — " + text, "warn", "BUSY");
+    return;
+  }
+  if (res.code === 409) {
+    note(what + " refused — " + text, "warn", "REFUSED");
+    const n = $("#memnote");
+    if (!n.hidden) n.animate([{opacity: 1}, {opacity: .3}, {opacity: 1}], {duration: 280});
+    return;
+  }
+  if (res.code === 429) { note(what + ": " + text, "warn", "THROTTLE"); return; }
+  if (res.code === 503) {
+    note(what + ": " + text, "warn", S.ready ? "NOT READ" : "STARTING");
+    return;
+  }
+  if (res.code === 400) {
+    note(what + " carried a value the server rejected — " + text, "warn", "INVALID");
+    return;
+  }
+  if (res.code === 404) {
+    note(what + " asked for an endpoint this server does not have — " + text,
+         "warn", "NO ROUTE");
+    return;
+  }
+  if (res.code === 405) {
+    note(what + " used a method that endpoint does not accept — " + text,
+         "warn", "METHOD");
+    return;
+  }
+  if (res.code === 502) { note(what + " failed on the bus — " + text, "warn", "BUS"); return; }
+  if (res.code === 500) {
+    note(what + " hit an unexpected error inside the server — " + text, "warn", "SERVER");
+    return;
+  }
+  note(what + " failed — " + text, "warn", "ERROR");
+}
+
+function goOffline() {
+  if (S.offline) return;
+  S.offline = true;
+  S.busy = null;
+  document.body.classList.add("offline");
+  note("the server is not answering — every reading below is unknown, not current",
+       "warn", "OFFLINE");
+  render();
+}
+
+function recovered() {
+  S.offline = false;
+  document.body.classList.remove("offline");
+  note("the server is answering again", "ok", "ONLINE");
+}
+
+const QUEUE = [];
+let draining = false, lastWrite = 0;
+
+function enqueue(job) {
+  const at = QUEUE.findIndex(q => q.field && q.field === job.field);
+  if (at >= 0) QUEUE.splice(at, 1);
+  QUEUE.push(job);
+  drain();
+}
+
+async function drain() {
+  if (draining) return;
+  draining = true;
+  while (QUEUE.length) {
+    const job = QUEUE.shift();
+    if (job.paced) {
+      const wait = WRITE_GAP - (Date.now() - lastWrite);
+      if (wait > 0) await sleep(wait);
+    }
+    const res = await api(job.path, job.body);
+    if (job.paced) lastWrite = Date.now();
+    if (res.net && res.ok) {
+      logline("cmd", "COMMAND", esc(job.label) + " sent");
+      if (job.done) job.done(res.data);
+    } else {
+      if (job.field) drop(job.field);
+      fail(job.label, res);
+      render();
+    }
+  }
+  draining = false;
+  poll();
+}
+
+function stage(field, value) {
+  S.cmd[field] = {value: value, at: Date.now(), state: "pending"};
+}
+
+function drop(field) {
+  delete S.cmd[field];
+  clearTimeout(command.t[field]);
+}
+
+const WRITES = {
+  hz:    v => ({path: "/frequency", body: {hz: v}, paced: true}),
+  vol:   v => ({path: "/volume",    body: {level: v}, paced: true}),
+  sql:   v => ({path: "/squelch",   body: {level: v}, paced: true}),
+  power: v => ({path: "/power",     body: {level: v}, paced: true}),
+  bw:    v => ({path: "/bandwidth", body: {hz: v}, paced: true})
+};
+
+function command(field, value, label, debounce) {
+  if (S.offline) { note("not sent — the server is not answering", "warn"); return; }
+  if (S.busy) { flashBusy(); return; }
+  if (S.vfo === false && RECORD_FIELDS.includes(field)) {
+    note("refused — slot " + S.slot + " is on memory " + S.channel
+         + " and that write would overwrite the stored channel", "warn", "REFUSED");
+    $("#memnote").animate([{opacity: 1}, {opacity: .3}, {opacity: 1}], {duration: 280});
+    return;
+  }
+  stage(field, value);
+  render();
+  clearTimeout(command.t[field]);
+  const send = () => {
+    const w = WRITES[field](value);
+    enqueue({field: field, label: label, path: w.path, body: w.body, paced: w.paced});
+  };
+  if (debounce) command.t[field] = setTimeout(send, debounce);
+  else send();
+}
+command.t = {};
+
+function resolve(field, reading) {
+  const c = S.cmd[field];
+  if (!c) return;
+  if (reading === c.value) {
+    delete S.cmd[field];
+    logline("ok", "CONFIRM", esc(named(field)) + " confirmed by the radio");
+    return;
+  }
+  escalate(field);
+}
+
+function escalate(field) {
+  const c = S.cmd[field];
+  if (!c) return;
+  const age = Date.now() - c.at;
+  if (age > CONFIRM_DROP) {
+    delete S.cmd[field];
+    note(named(field) + " was never confirmed — showing what the radio reports", "warn",
+         "DROPPED");
+  } else if (age > CONFIRM_WAIT && c.state === "pending") {
+    c.state = "unconfirmed";
+    note(named(field) + " is not confirmed — the radio has not reported it back", "warn",
+         "UNCONFIRMED");
+  }
+}
+
+function sweepCommands() {
+  for (const f of Object.keys(S.cmd)) escalate(f);
+}
+
+const unconfirmed = f => f in S.cmd && S.cmd[f].state === "unconfirmed";
+const commanded = f => f in S.cmd;
+
+function pulseBusy() {
+  $("#busybar").animate([{opacity: 1}, {opacity: .35}, {opacity: 1}], {duration: 280});
+}
+
+function flashBusy() {
+  pulseBusy();
+  note("the bus is busy — that action was dropped, not queued", "warn");
+}
+
+let polling = false, ticks = 0;
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const status = await api("/status");
+    applyStatus(status);
+    if (S.ready && status.net && status.ok && !busDead()) {
+      const [sq, vo] = await Promise.all([api("/squelch"), api("/volume")]);
+      if (sq.ok) { S.sql = sq.data.level; resolve("sql", S.sql); }
+      if (vo.ok) { S.vol = vo.data.level; resolve("vol", S.vol); }
+      if (ticks % 2 === 0) await applyRecord();
+      ticks++;
+    }
+    sweepCommands();
+    render();
+  } finally {
+    polling = false;
+  }
+}
+
+function applyStatus(res) {
+  if (!res.net) return;
+  if (res.code === 503) {
+    S.busy = res.data.busy || null;
+    S.health = res.data.health || null;
+    S.ages = {};
+    busHealth(S.health);
+    return;
+  }
+  if (!res.ok) { S.ages = {}; fail("status", res); return; }
+  const d = res.data;
+  const wasReady = S.ready;
+  const moved = wasReady && (S.slot !== d.slot || S.vfo !== d.vfo || S.channel !== d.channel);
+  S.ready = true;
+  S.model = d.model; S.version = d.version; S.band = d.band_limit;
+  S.slot = d.slot; S.vfo = d.vfo; S.channel = d.channel;
+  S.other = d.other; S.recordFor = d.record_for;
+  S.name = d.name; S.step = d.step_hz;
+  S.cosA = d.cos_a; S.cosB = d.cos_b; S.mon = d.monitor; S.dw = d.dual_watch;
+  S.scan = d.scanning; S.scanCh = d.scan_channel; S.scanReason = d.scan_reason;
+  S.busy = d.busy; S.health = d.health;
+  busHealth(d.health);
+  S.ages = {status: d.status_age, settings: d.settings_age,
+            live: d.live_age, record: d.record_age};
+  S.hz = d.frequency;
+  if (moved) for (const f of Object.keys(S.cmd)) drop(f);
+  resolve("hz", S.hz);
+  if (!d.busy && d.health && d.health.ok && (d.status_age || 0) <= STALE.status)
+    seen(d.cos_a, d.cos_b);
+  if (!wasReady) firstStatus(d);
+}
+
+async function applyRecord() {
+  const [pw, bw, off, ct, dc] = await Promise.all(
+    [api("/power"), api("/bandwidth"), api("/offset"), api("/ctcss"), api("/dcs")]);
+  if (pw.ok) { S.power = pw.data.level; resolve("power", S.power); }
+  if (bw.ok) { S.bw = bw.data.hz; resolve("bw", S.bw); }
+  if (off.ok) { S.offset = off.data.hz; S.duplex = off.data.duplex; }
+  if (ct.ok && dc.ok) {
+    S.toneTx = toneText(ct.data.tx_mode, ct.data.tx, dc.data.tx);
+    S.toneRx = toneText(ct.data.rx_mode, ct.data.rx, dc.data.rx);
+  }
+}
+
+let busWas = null;
+function busHealth(h) {
+  const ok = !!(h && h.ok);
+  if (busWas === ok) return;
+  const first = busWas === null;
+  busWas = ok;
+  if (!ok) note("the radio is not answering the bus — " + ((h && h.error) || "no reply"),
+                "warn", "BUS");
+  else {
+    bootWait = BOOT_WAIT;
+    if (!first) logline("rig", "BUS", "the radio is answering again");
+  }
+}
+
+function firstStatus(d) {
+  logline("rig", "STARTUP", `identified <b>${esc(d.model)}</b> ${esc(d.version)}, band `
+    + `limit ${d.band_limit} &mdash; ${esc(spanLabel(0))} and ${esc(spanLabel(1))}`);
+  const q = new URLSearchParams(location.search);
+  const hz = +q.get("hz");
+  if (q.get("hz") && isFinite(hz) && inBand(hz)) {
+    S.centre = hz;
+    $("#entry").value = mhz(hz);
+    note("opened on " + mhz(hz) + " MHz from the link — press Enter in the entry "
+         + "field to tune the radio there", null, "LINK");
+  } else if (q.get("hz")) {
+    note("the link's frequency is outside this radio's range and was ignored", "warn", "LINK");
+  }
+}
+
+async function loadConfig() {
+  const res = await api("/config");
+  if (!res.ok) return false;
+  S.handle = res.data.handle || null;
+  S.port = res.data.port;
+  return true;
+}
+
+async function loadKeys() {
+  const res = await api("/keys");
+  if (res.code === 503) return false;
+  if (!res.ok) { fail("mic keys", res); return true; }
+  S.keys = res.data.keys;
+  S.vm = res.data.vm;
+  S.scanKey = res.data.scan;
+  logline("rig", "STARTUP", "mic keys from the codeplug: "
+    + S.keys.map(k => esc(k.key) + "=" + esc(k.label)).join("  "));
+  return true;
+}
+
+async function loadPlan() {
+  const res = await api("/bandplan");
+  if (!res.ok) return false;
+  S.plan = res.data;
+  if (S.plan.error) logline("rig", "PLAN", "band plan " + esc(S.plan.source)
+    + " could not be read: " + esc(S.plan.error));
+  return true;
+}
+
+async function loadChannels(quiet) {
+  const res = await api("/channels");
+  if (res.code === 503) { S.chError = res.data.error || null; return false; }
+  if (!res.ok) { S.chError = res.data.error || FAILURE[res.code]; return true; }
+  S.channels = res.data.channels;
+  S.chRev++;
+  S.book = res.data;
+  S.chError = res.data.cache_error;
+  if (!quiet) logline("rig", "STARTUP", `${res.data.occupied_count} memories from the `
+    + `<b>${esc(res.data.source)}</b>`);
+  return true;
+}
+
+let bootWait = BOOT_WAIT;
+
+async function bootstrap() {
+  const left = new Set([loadConfig, loadKeys, loadPlan, loadChannels]);
+  for (;;) {
+    for (const job of [...left]) if (await job()) { left.delete(job); bootWait = BOOT_WAIT; }
+    render();
+    if (!left.size) { logline("rig", "STARTUP", "console ready"); return; }
+    await sleep(bootWait);
+    bootWait = Math.min(Math.round(bootWait * 1.5), BOOT_WAIT_MAX);
+  }
+}
+
+/* ---------------- carrier history ---------------- */
+const HIST = {A: [], B: []};
+for (let i = 0; i < CELLS; i++) { HIST.A.push(null); HIST.B.push(null); }
+let window_ = {A: false, B: false, watched: false};
+
+function seen(a, b) {
+  window_.A = window_.A || !!a;
+  window_.B = window_.B || !!b;
+  window_.watched = true;
+}
+
+setInterval(() => {
+  for (const s of ["A", "B"]) {
+    HIST[s].shift();
+    HIST[s].push(window_.watched ? (window_[s] ? 1 : 0) : null);
+  }
+  window_ = {A: false, B: false, watched: false};
+  drawAct();
+}, CELL_MS);
+
+/* ---------------- frequency readout ---------------- */
+const known = () => S.ready && !S.offline && val("hz") !== null;
+function digits() { return String(val("hz")).padStart(9, "0").slice(0, 8); }
+function place(i) { return Math.pow(10, 8 - i); }
+
+function stepDigit(i, dir) {
+  if (!known()) return;
+  const next = val("hz") + dir * place(i);
+  if (!inBand(next)) { note("that step leaves the radio's tunable range", "warn"); return; }
+  command("hz", next, mhz(next) + " MHz");
+}
+
+function drawFreq() {
+  const el = $("#freq");
+  el.textContent = "";
+  const live = known();
+  const d = live ? digits() : "--------";
+  el.classList.toggle("commanded", commanded("hz"));
+  el.classList.toggle("unconf", unconfirmed("hz"));
+  el.classList.toggle("waiting", live && (recordElsewhere() || busDead()));
+  if (live) {
+    el.setAttribute("aria-valuenow", val("hz"));
+    el.setAttribute("aria-valuetext", mhz(val("hz")) + " megahertz");
+  } else {
+    el.removeAttribute("aria-valuenow");
+    el.setAttribute("aria-valuetext", "not read yet");
+  }
+  for (let i = 0; i < 8; i++) {
+    if (i === 3) {
+      const dot = document.createElement("span");
+      dot.className = "dot"; dot.textContent = ".";
+      el.appendChild(dot);
+    }
+    const g = document.createElement("span");
+    g.className = "dgt" + (i >= 6 ? " tail" : "") + (i === S.sel ? " sel" : "");
+    g.textContent = d[i];
+    if (live) {
+      for (const dir of [1, -1]) {
+        const hit = document.createElement("span");
+        hit.className = "hit " + (dir > 0 ? "up" : "dn");
+        if (!inBand(val("hz") + dir * place(i))) hit.classList.add("blocked");
+        hit.onclick = e => { e.stopPropagation(); S.sel = i; stepDigit(i, dir); };
+        g.appendChild(hit);
+      }
+      g.onwheel = e => { e.preventDefault(); S.sel = i; stepDigit(i, e.deltaY < 0 ? 1 : -1); };
+      g.onmousedown = e => { if (e.target === g) { S.sel = i; render(); } };
+    }
+    el.appendChild(g);
+  }
+  const line = $("#cmdline");
+  line.classList.toggle("show", commanded("hz"));
+  line.classList.toggle("unconf", unconfirmed("hz"));
+  line.textContent = unconfirmed("hz")
+    ? "commanded — the radio has not confirmed it"
+    : "commanded — waiting for the radio to confirm";
+}
+
+/* The cached record can describe the slot or channel we have just left. */
+function recordElsewhere() {
+  const r = S.recordFor;
+  if (!r || S.slot === null) return false;
+  return r.slot !== S.slot || r.vfo !== S.vfo || r.channel !== S.channel;
+}
+
+/* ---------------- annunciators ---------------- */
+function an(text, cls, title) {
+  return `<span class="an ${cls || ""}"${title ? ` title="${esc(title)}"` : ""}>${text}</span>`;
+}
+
+function unread() {
+  return S.offline ? "unknown — the server is not answering"
+       : !S.ready ? "unknown — nothing has been read yet"
+       : busDead() ? "unknown — the radio is not answering the bus"
+       : "unknown — that reading is no longer current";
+}
+
+function drawAnnunciators() {
+  const dead = S.offline || !S.ready || busDead();
+  const stale = tier => dead || tierStale(tier);
+  const cold = stale("status") || !!S.busy;
+  const rec = stale("record");
+  const out = [];
+  const cosTitle = cold ? "not being watched — no carrier reading is current"
+                        : "carrier detect · " + (S.ages.status || 0) + " s old";
+  out.push(an("COS A", cold ? "napo" : (S.cosA ? "lit" : ""), cosTitle));
+  out.push(an("COS B", cold ? "napo" : (S.cosB ? "lit" : ""), cosTitle));
+  out.push(an(cold ? "MON&nbsp;?" : "MON", cold ? "unk napo" : (S.mon ? "lit" : ""),
+              cold ? unread() : "monitor / squelch forced open"));
+  if (stale("live")) out.push(an("SCAN&nbsp;?", "unk napo", unread()));
+  else if (S.scan === true) out.push(an("SCAN " + (S.scanCh || ""), "lit"));
+  else if (S.scan === false) out.push(an("SCAN OFF", ""));
+  else out.push(an("SCAN&nbsp;?", "unk", S.scanReason || "scanning cannot be read on this slot"));
+  if (rec) out.push(an("DUP&nbsp;?", "unk napo", unread()));
+  else if (S.duplex === "simplex") out.push(an("SIMPLEX", "val"));
+  else if (S.duplex === "split") out.push(an("SPLIT", "val",
+    "split duplex — the transmit frequency is stored on its own and this bus does not report it"));
+  else if (S.duplex === "+" || S.duplex === "-") out.push(an("DUP"
+    + (S.duplex === "-" ? "&minus;" : "+") + " "
+    + (S.offset === null ? "?" : khz(S.offset) + "k"),
+    S.offset === null ? "unk" : "val",
+    S.offset === null ? "the shift direction is stored but its size could not be read"
+                      : "shift is read-only on this bus"));
+  else out.push(an("DUP &mdash;", "napo"));
+  out.push(an(rec ? "T&nbsp;?" : "T " + esc((S.toneTx || "—").replace("CTCSS ", "")),
+              rec ? "unk napo" : S.toneTx ? "val" : "napo",
+              rec ? unread() : "transmit tone"));
+  out.push(an("TSQL", rec ? "unk napo" : tsqlClass(), rec ? unread() : tsqlTitle()));
+  const bw = val("bw"), bwOff = rec && !commanded("bw");
+  out.push(an(bwOff ? "&mdash;&nbsp;?" : bw ? (bw / 1000).toFixed(1).replace(".0", "") + "k" : "&mdash;",
+              bwOff ? "unk napo" : bw ? "val" : "napo",
+              bwOff ? unread() : "channel bandwidth"));
+  const pw = val("power"), pwOff = rec && !commanded("power");
+  out.push(an("PWR " + (pwOff ? "?" : pw ? pw.slice(0, 1).toUpperCase() : "&mdash;"),
+              pwOff ? "unk napo" : pw ? "val" : "napo",
+              pwOff ? unread() : "transmit power"));
+  $("#annu").innerHTML = out.join("");
+  const dwOff = stale("settings");
+  $("#dwan").className = "an" + (dwOff ? " unk napo" : S.dw === null ? " napo" : S.dw ? " lit" : "");
+  $("#dwan").textContent = dwOff ? "DW ?" : S.dw === null ? "DW —" : S.dw ? "DW ON" : "DW OFF";
+  $("#dwan").title = dwOff ? unread() : "dual watch";
+}
+
+/* Tone squelch is in the record but the API exposes it only per memory channel. */
+function tsqlClass() {
+  const c = currentChannel();
+  if (!c) return "unk";
+  return c.tone && c.tone.squelch ? "lit" : "";
+}
+
+function tsqlTitle() {
+  if (currentChannel()) return "tone squelch, from this memory channel's record";
+  if (S.vfo === false) return "memory " + S.channel + " is not in the channel list this page "
+    + "has read, so its tone squelch is unknown, not off";
+  return "tone squelch is not reported for the VFO record by this API — unknown, not off";
+}
+
+const currentChannel = () => S.vfo === false && S.channels
+  ? S.channels.find(c => c.number === S.channel) || null : null;
+
+function drawAct() {
+  const cold = S.offline || !!S.busy;
+  for (const s of ["A", "B"]) {
+    $("#act" + s).innerHTML = HIST[s].map((v, i) => {
+      const cls = v === null ? "napo" : v ? "on" : "";
+      return `<i class="${cls}${i === CELLS - 1 && !cold ? " now" : ""}"></i>`;
+    }).join("");
+  }
+}
+
+/* ---------------- tuning scale ---------------- */
+function viewSpan() {
+  const ref = S.centre !== null ? S.centre
+            : val("hz") === null ? limits()[0][0] : val("hz");
+  return Math.max(0, spanOf(ref));
+}
+
+function windowRange() {
+  const [lo, hi] = limits()[viewSpan()];
+  if (!S.win) return [lo, hi];
+  const c = S.centre === null ? (val("hz") === null ? (lo + hi) / 2 : val("hz"))
+                              : Math.min(Math.max(S.centre, lo), hi);
+  let a = c - S.win / 2, b = c + S.win / 2;
+  if (a < lo) { b += lo - a; a = lo; }
+  if (b > hi) { a -= b - hi; b = hi; }
+  return [Math.max(a, lo), Math.min(b, hi)];
+}
+
+function planExtent(lo, hi) {
+  const inside = S.plan.bands.filter(s => s.high_hz > lo && s.low_hz < hi);
+  if (!inside.length) return null;
+  return [Math.max(lo, Math.min(...inside.map(s => s.low_hz))),
+          Math.min(hi, Math.max(...inside.map(s => s.high_hz)))];
+}
+
+function drawSpans() {
+  const cur = viewSpan();
+  const mark = val("hz") === null ? -1 : spanOf(val("hz"));
+  const [wa, wb] = windowRange();
+  limits().forEach(([lo, hi], i) => {
+    const el = document.getElementById("span" + i);
+    document.getElementById("span" + i + "lbl").textContent = "SPAN " + (i + 1) + " · " + spanLabel(i);
+    el.classList.toggle("off", i !== cur);
+    const w = hi - lo;
+    const ham = el.querySelector(".ham");
+    const covered = planExtent(lo, hi);
+    ham.style.display = covered ? "block" : "none";
+    if (covered) {
+      ham.style.left = (covered[0] - lo) / w * 100 + "%";
+      ham.style.width = (covered[1] - covered[0]) / w * 100 + "%";
+    }
+    const view = el.querySelector(".view");
+    view.style.display = i === cur ? "block" : "none";
+    view.style.left = (wa - lo) / w * 100 + "%";
+    view.style.width = Math.max(0.6, (wb - wa) / w * 100) + "%";
+    const mk = el.querySelector(".mk");
+    mk.style.display = i === mark ? "block" : "none";
+    if (i === mark) mk.style.left = (val("hz") - lo) / w * 100 + "%";
+  });
+}
+
+function drawRuler() {
+  const r = $("#ruler");
+  const [a, b] = windowRange();
+  const w = b - a;
+  const pct = hz => (hz - a) / w * 100;
+  const parts = [];
+
+  for (const s of S.plan.bands || []) {
+    if (s.high_hz <= a || s.low_hz >= b) continue;
+    const l = Math.max(s.low_hz, a), rr = Math.min(s.high_hz, b);
+    const width = (rr - l) / w * 100;
+    const title = s.name + " · " + (s.low_hz / 1e6).toFixed(4) + "–"
+                + (s.high_hz / 1e6).toFixed(4) + " MHz" + (s.note ? " · " + s.note : "");
+    parts.push(`<div class="seg weak" style="left:${pct(l)}%;width:${width}%"
+       title="${esc(title)}">${width > 6 ? "<b>" + esc(s.name) + "</b>" : ""}</div>`);
+  }
+
+  let tick, major;
+  if      (w > 40000000) { tick = 2000000; major = 10000000; }
+  else if (w > 12000000) { tick = 1000000; major =  5000000; }
+  else if (w >  4000000) { tick =  500000; major =  2000000; }
+  else if (w >  1500000) { tick =  100000; major =   500000; }
+  else if (w >   400000) { tick =   25000; major =   100000; }
+  else                   { tick =    5000; major =    25000; }
+  for (let f = Math.ceil(a / tick) * tick; f <= b; f += tick) {
+    const isMaj = Math.abs(f % major) < 1;
+    parts.push(`<div class="tick${isMaj ? " maj" : ""}" style="left:${pct(f)}%"></div>`);
+    if (isMaj && pct(f) > 2.5 && pct(f) < 97.5)
+      parts.push(`<div class="tlbl mono" style="left:${pct(f)}%">${(f / 1e6).toFixed(w > 4000000 ? 1 : 3)}</div>`);
+  }
+
+  const rw = r.clientWidth || 900;
+  const lane = [-99, -99];
+  const list = (S.channels || []).filter(c => c.hz !== null && c.hz >= a && c.hz <= b)
+                                 .sort((x, y) => x.hz - y.hz);
+  for (const c of list) {
+    const p = pct(c.hz);
+    const label = c.name || "ch" + c.number;
+    const need = label.length * 6.5 + 10;
+    const row = p - need / 2 / rw * 100 > lane[0] ? 0 : p - need / 2 / rw * 100 > lane[1] ? 1 : -1;
+    const title = "memory " + c.number + " · " + (c.name || "unnamed") + " · " + mhz(c.hz) + " MHz";
+    if (row < 0) {
+      parts.push(`<div class="pip bare" style="left:${p}%" data-ch="${c.number}"
+        title="${esc(title)}"></div>`);
+      continue;
+    }
+    lane[row] = p + need / 2 / rw * 100;
+    parts.push(`<div class="pip mono${row ? " r2" : ""}" data-ch="${c.number}" style="left:${p}%"
+       title="${esc(title)}">${esc(label)}</div>`);
+  }
+
+  if (val("hz") !== null && known())
+    parts.push(`<div class="cursor${commanded("hz") ? " commanded" : ""}${unconfirmed("hz") ? " unconf" : ""}"
+       style="left:${pct(val("hz"))}%"></div>`);
+  r.innerHTML = parts.join("");
+  r.querySelectorAll(".pip").forEach(p => p.onclick = () => selectChannel(+p.dataset.ch, true));
+
+  $("#planote").textContent = S.plan.error
+    ? "band plan " + S.plan.source + " could not be read: " + S.plan.error
+    : S.plan.bands.length
+      ? S.plan.bands.length + " segments from " + S.plan.source
+      : "no band plan configured — start the server with --bandplan to draw one";
+}
+
+/* ---------------- mic keys ---------------- */
+function keyState(fn) {
+  if (!fn.read) return {cls: null, text: fn.full};
+  if (fn.read === "vfo") return S.vfo === null ? {cls: "", text: "—"}
+    : {cls: S.vfo ? "" : "on", text: S.vfo ? "VFO" : "memory " + S.channel};
+  if (fn.read === "vol") return {cls: null, text: shown("vol") === null ? "—" : shown("vol") + "/36"};
+  if (fn.read === "sql") return {cls: null, text: shown("sql") === null ? "—" : shown("sql") + "/9"};
+  if (fn.read === "power") return {cls: null, text: val("power") || "—"};
+  const dead = S.offline || !S.ready || busDead();
+  if (fn.read === "mon") return dead || !!S.busy || tierStale("status")
+    ? {cls: "unk", text: "unknown"} : {cls: S.mon ? "on" : "", text: S.mon ? "open" : "closed"};
+  if (fn.read === "dw") return dead || tierStale("settings")
+    ? {cls: "unk", text: "unknown"} : {cls: S.dw ? "on" : "", text: S.dw ? "on" : "off"};
+  if (fn.read === "scan") return dead || tierStale("live") ? {cls: "unk", text: "unknown"}
+    : S.scan === true ? {cls: "on", text: "scanning"}
+    : S.scan === null ? {cls: "unk", text: "unknown"} : {cls: "", text: "idle"};
+  return {cls: null, text: fn.full};
+}
+
+const KEYBTN = [];
+
+function drawKeys() {
+  const box = $("#keys");
+  box.innerHTML = "";
+  KEYBTN.length = 0;
+  if (!S.keys) {
+    box.innerHTML = `<p class="why" style="grid-column:1/-1">The mic key bindings have not
+      been read from the codeplug yet.</p>`;
+    $("#unboundtext").textContent = "";
+    return;
+  }
+  S.keys.forEach((k, i) => {
+    const fn = FUNCTIONS[k.code] || {l: k.label, full: "codeplug 0x" + k.code.toString(16)};
+    const b = document.createElement("button");
+    b.className = "key" + (fn.momentary ? " momentary" : "");
+    b.innerHTML = `<span class="silk">${esc(k.key)}<span class="kc" style="margin-left:.4rem">${i + 1}</span></span>
+      <span class="fn">${esc(k.label)}</span>
+      <span class="sub"></span>`;
+    b.onclick = () => press(k);
+    box.appendChild(b);
+    KEYBTN.push({k: k, fn: fn, el: b});
+  });
+  updateKeys();
+  const bound = new Set(S.keys.map(k => k.code));
+  const missing = Object.keys(FUNCTIONS).map(Number).filter(c => !bound.has(c))
+                        .map(c => "<b>" + FUNCTIONS[c].l + "</b>");
+  $("#unboundtext").innerHTML = missing.length
+    ? "No mic key is bound to " + missing.slice(0, -1).join(", ") + " or " + missing.slice(-1)
+      + ", so this bus cannot invoke them at all. Bind one to a P&#8209;key on the rig "
+      + "(menu &rarr; P1&ndash;P6) and it appears here at the next connect."
+    : "Every function this bus knows about is bound to a mic key.";
+}
+
+function updateKeys() {
+  const off = !!S.busy || S.offline;
+  for (const entry of KEYBTN) {
+    const st = keyState(entry.fn);
+    const sub = entry.el.querySelector(".sub");
+    const html = (st.cls === null ? "" : `<i class="lamp ${st.cls}"></i>`) + esc(st.text);
+    if (sub.innerHTML !== html) sub.innerHTML = html;
+    const title = entry.fn.read === "scan" && st.cls === "unk"
+      ? (S.scan === null ? S.scanReason || "scan state is unreadable on this slot" : unread())
+        + " — this lamp means unknown, not off."
+      : `codeplug 0x${entry.k.code.toString(16).padStart(2, "0")} — ${entry.fn.full}`;
+    if (entry.el.title !== title) entry.el.title = title;
+    if (entry.el.disabled !== off) entry.el.disabled = off;
+  }
+}
+
+function press(k) {
+  if (S.busy) { flashBusy(); return; }
+  if (k.code === FUNC_VM) { setMode(!S.vfo); return; }
+  enqueue({label: k.key + " · " + k.label, path: "/keys", body: {key: k.key},
+           done: () => note(k.key + " · " + k.label + " pressed", "ok", "KEY")});
+}
+
+/* ---------------- memory / mode / slot ---------------- */
+function setMode(vfo) {
+  if (S.busy) { flashBusy(); return; }
+  if (!S.keys) { note("the mic key bindings have not been read yet", "warn"); return; }
+  if (!S.vm) {
+    note("no mic key is bound to V/M, so this slot cannot be switched from this bus",
+         "warn", "REFUSED");
+    return;
+  }
+  for (const f of Object.keys(S.cmd)) drop(f);
+  enqueue({label: (vfo ? "VFO" : "memory") + " on slot " + S.slot, path: "/mode",
+           body: {vfo: vfo},
+           done: d => { S.vfo = d.vfo; S.channel = d.channel; render();
+                        note("slot " + S.slot + " switched to "
+                             + (d.vfo ? "VFO" : "memory " + d.channel)
+                             + " — the record is being re-read", "ok"); }});
+}
+
+function pickSlot(slot) {
+  if (S.busy) { flashBusy(); return; }
+  if (S.slot === slot) return;
+  for (const f of Object.keys(S.cmd)) drop(f);
+  enqueue({label: "slot " + slot, path: "/slot", body: {slot: slot},
+           done: d => { S.slot = d.slot; render();
+                        note("slot " + d.slot + " selected — every record field is being "
+                             + "re-read", "ok", "CONFIRM"); }});
+}
+
+function drawMemoryMode() {
+  const mem = S.vfo === false;
+  document.body.classList.toggle("memmode", mem);
+  $("#slotA").classList.toggle("active", S.slot === "A");
+  $("#slotB").classList.toggle("active", S.slot === "B");
+  const here = S.slot === null ? "—" : mem ? "MR " + S.channel : "VFO";
+  const there = !S.other ? "—" : S.other.vfo ? "VFO" : "MR " + S.other.channel;
+  $("#slotAst").textContent = S.slot === "A" ? here : S.slot === "B" ? there : "—";
+  $("#slotBst").textContent = S.slot === "B" ? here : S.slot === "A" ? there : "—";
+  $("#mrname").hidden = !mem;
+  if (mem) {
+    const c = currentChannel();
+    $("#mrnametext").textContent = S.name || (c && c.name) || "———";
+  }
+  for (const id of ["bankTx", "bankRep"]) $("#" + id).classList.toggle("blocked", mem);
+  $("#txwhy").innerHTML = mem
+    ? "Refused in memory mode. These are channel " + S.channel + "'s own values, read live."
+    : "The radio never reports that it is transmitting &mdash; PTT is a discrete pin this "
+      + "bus cannot see.";
+  $("#memnote").hidden = !mem;
+  $("#entry").disabled = mem;
+  $("#entry").placeholder = mem ? "refused in memory mode" : "145.5375 or gb3bc";
+  if (mem) {
+    $("#memtext").innerHTML = S.vm
+      ? "channel " + S.channel + " &middot; frequency, tone, shift, power and width refused"
+      : "channel " + S.channel + " &middot; writes refused, and <b>no mic key is bound to V/M</b>";
+    $("#tovfo").hidden = !S.vm;
+    if (S.vm) $("#tovfo").firstChild.textContent = "Press " + S.vm + " · V/M";
+  }
+}
+
+/* ---------------- address book ---------------- */
+function matches(c) {
+  const q = $("#filter").value.trim().toLowerCase();
+  if ($("#fscan").checked && !c.scan_enabled) return false;
+  if (!q) return true;
+  const name = (c.name || "").toLowerCase();
+  return String(c.number) === q || name.includes(q)
+      || (c.hz !== null && mhz(c.hz).includes(q.replace(/^0+/, "")));
+}
+
+function emptyRuns() {
+  const have = new Set((S.channels || []).map(c => c.number));
+  const runs = [];
+  let start = null;
+  for (let n = 1; n <= SLOTS + 1; n++) {
+    const gap = n <= SLOTS && !have.has(n);
+    if (gap && start === null) start = n;
+    if (!gap && start !== null) {
+      runs.push(start === n - 1 ? String(start) : start + "–" + (n - 1));
+      start = null;
+    }
+  }
+  return runs;
+}
+
+function drawRows() {
+  const box = $("#rows");
+  box.innerHTML = "";
+  if (S.channels === null) {
+    box.innerHTML = `<div class="row" style="grid-template-columns:1fr"><span class="none"
+      style="color:var(--ink3)">${esc(S.chError || "the memory list has not been read yet")}</span></div>`;
+    return;
+  }
+  const list = S.channels.filter(matches);
+  limits().forEach(([lo, hi], i) => {
+    const g = list.filter(c => c.hz !== null && spanOf(c.hz) === i);
+    if (!g.length) return;
+    const h = document.createElement("div");
+    h.className = "grp";
+    h.textContent = (i ? "UHF" : "VHF") + " · " + spanLabel(i) + "  ·  " + g.length;
+    box.appendChild(h);
+    for (const c of g) box.appendChild(rowEl(c));
+  });
+  const stray = list.filter(c => c.hz === null || spanOf(c.hz) < 0);
+  if (stray.length) {
+    const h = document.createElement("div");
+    h.className = "grp";
+    h.textContent = "outside this radio's bands  ·  " + stray.length;
+    box.appendChild(h);
+    for (const c of stray) box.appendChild(rowEl(c));
+  }
+  if ($("#fempty").checked) {
+    const runs = emptyRuns();
+    const h = document.createElement("div");
+    h.className = "grp";
+    h.textContent = "empty slots · " + (SLOTS - S.channels.length);
+    box.appendChild(h);
+    const e = document.createElement("div");
+    e.className = "row";
+    e.style.opacity = ".5";
+    e.style.gridTemplateColumns = "1fr";
+    e.innerHTML = `<span>${runs.length ? esc(runs.join(", ")) : "none — all 200 are programmed"}</span>`;
+    box.appendChild(e);
+  }
+  if (!list.length) {
+    const e = document.createElement("div");
+    e.className = "row";
+    e.style.gridTemplateColumns = "1fr";
+    e.innerHTML = `<span class="none" style="color:var(--ink3)">${S.channels.length
+      ? "no memory matches that" : "this radio has no programmed memory channels"}</span>`;
+    box.appendChild(e);
+  }
+}
+
+function rowEl(c) {
+  const el = document.createElement("div");
+  const here = S.vfo === false && c.number === S.channel;
+  const shift = shiftOf(c);
+  el.className = "row" + (here ? " here" : "") + (S.bookSel === c.number ? " sel" : "");
+  el.dataset.n = c.number;
+  el.innerHTML = `<span class="n mono">${c.number}</span>
+    <span class="here-mk">${here ? "▶" : ""}</span>
+    <span class="nm mono ${c.name ? "" : "blank"}">${esc(c.name || "unnamed")}</span>
+    <span class="fq mono">${c.hz === null ? "—" : mhz(c.hz)}</span>
+    <span class="fl">${c.scan_enabled ? '<span class="s">SCN</span>' : ""}${shift
+      ? `<span>${shift < 0 ? "−" : "+"}</span>` : ""}${c.duplex === "split"
+      ? "<span>SPL</span>" : ""}${c.tone ? "<span>T</span>" : ""}</span>`;
+  el.onclick = () => selectChannel(c.number);
+  el.ondblclick = () => tuneTo(c);
+  return el;
+}
+
+function selectChannel(n, scroll) {
+  S.bookSel = n;
+  drawRows();
+  drawDetail();
+  if (scroll) {
+    const row = $("#rows .row[data-n='" + n + "']");
+    if (row) row.scrollIntoView({block: "nearest"});
+  }
+}
+
+function drawDetail() {
+  const d = $("#detail");
+  const c = (S.channels || []).find(x => x.number === S.bookSel);
+  if (!c) {
+    d.innerHTML = `<span class="none">Select a memory to inspect it. Reading a channel is free and
+      changes nothing on the radio — unlike the rig's own menus, which step the value you look at.</span>`;
+    return;
+  }
+  const here = S.vfo === false && c.number === S.channel;
+  const shift = shiftOf(c);
+  const pos = shift > 0;
+  d.innerHTML = `<div style="display:flex;align-items:baseline;gap:.5rem">
+      <b class="mono" style="font-size:15px;letter-spacing:.06em">${esc(c.name || "unnamed")}</b>
+      <span class="mono" style="color:var(--ink2)">memory ${c.number}</span>
+      ${here ? '<span style="color:var(--on);font-size:11px;letter-spacing:.1em">SELECTED ON THE RADIO</span>' : ""}
+    </div>
+    <div class="dgrid">
+      <span>frequency</span><b class="mono">${c.hz === null ? "unprogrammed" : mhz(c.hz) + " MHz"}</b>
+      <span>shift</span><b class="mono">${c.duplex === "split" ? "split"
+        : shift ? (shift < 0 ? "−" : "+") + khz(shift) + " kHz" : "simplex"}</b>
+      <span>tone TX / RX</span><b class="mono">${esc(rowTone(c.tone && c.tone.tx))} / ${esc(rowTone(c.tone && c.tone.rx))}</b>
+      <span>tone squelch</span><b>${c.tone && c.tone.squelch ? "yes" : "no"}</b>
+      <span>power / width</span><b class="mono">${esc(c.power || "—")} / ${c.bandwidth_hz
+        ? (c.bandwidth_hz / 1000).toFixed(1) + " kHz" : "—"}</b>
+      <span>scan list</span><b>${c.scan_enabled ? "yes" : "no"}</b>
+    </div>
+    <div class="acts">
+      <button id="tunehere"${c.hz === null ? " disabled" : ""}>Tune VFO to ${c.hz === null
+        ? "—" : mhz(c.hz)}<span class="kc">&crarr;</span></button>
+      <button id="linkhere"${c.hz === null ? " disabled" : ""}>Copy link</button>
+    </div>
+    <p class="why${pos ? " warn" : ""}">${pos
+      ? "This channel has a <b>positive</b> shift. Tuning the VFO here takes the frequency only — "
+        + "this bus can only write a negative shift and can never remove one."
+      : "Tunes the VFO to this frequency. It does not move the radio onto the channel; "
+        + "memory selection is not writable from this bus."}</p>`;
+  if (c.hz !== null) {
+    $("#tunehere").onclick = () => tuneTo(c);
+    $("#linkhere").onclick = () => copyLink(c.hz);
+  }
+}
+
+function tuneTo(c) {
+  if (c.hz === null) { note("memory " + c.number + " has no frequency to tune to", "warn"); return; }
+  if (S.vfo === false) {
+    note("switch slot " + S.slot + " to VFO first" + (S.vm ? " — press " + S.vm + " · V/M" : ""),
+         "warn");
+    return;
+  }
+  if (!inBand(c.hz)) {
+    note(mhz(c.hz) + " MHz is outside this radio's tunable range — not sent", "warn");
+    return;
+  }
+  command("hz", c.hz, (c.name || "memory " + c.number) + " " + mhz(c.hz));
+}
+
+/* ---------------- ruler as a control ---------------- */
+(function () {
+  const r = $("#ruler");
+  let drag = null;
+
+  const freqAt = x => {
+    const [a, b] = windowRange();
+    const box = r.getBoundingClientRect();
+    const p = Math.min(1, Math.max(0, (x - box.left) / box.width));
+    return Math.round((a + p * (b - a)) / step()) * step();
+  };
+
+  r.addEventListener("pointerdown", e => {
+    if (e.target.closest(".pip")) return;
+    const [a, b] = windowRange();
+    drag = {x: e.clientX, centre: (a + b) / 2, span: b - a, moved: false};
+    r.setPointerCapture(e.pointerId);
+  });
+
+  r.addEventListener("pointermove", e => {
+    if (!drag) return;
+    if (Math.abs(e.clientX - drag.x) > 3) drag.moved = true;
+    if (!drag.moved || !S.win) return;
+    S.centre = drag.centre - (e.clientX - drag.x) / r.clientWidth * drag.span;
+    drawRuler();
+    drawSpans();
+  });
+
+  r.addEventListener("pointerup", e => {
+    if (!drag) return;
+    const dragged = drag.moved;
+    drag = null;
+    if (dragged) return;
+    const hz = freqAt(e.clientX);
+    if (!inBand(hz)) { note("that point is outside the radio's tunable range", "warn"); return; }
+    command("hz", hz, mhz(hz) + " MHz from the scale");
+  });
+
+  r.addEventListener("pointercancel", () => { drag = null; });
+})();
+
+/* ---------------- deep link ---------------- */
+function copyLink(hz) {
+  const target = hz || val("hz");
+  if (target === null) { note("there is no frequency to link to yet", "warn"); return; }
+  const u = new URL(location.href);
+  u.search = new URLSearchParams({hz: target}).toString();
+  const s = u.toString();
+  const ok = () => note("link copied — opens the console on " + mhz(target) + " MHz", "ok");
+  const no = () => note("the link could not be copied — it is " + s, "warn");
+  if (navigator.clipboard) navigator.clipboard.writeText(s).then(ok, no);
+  else no();
+}
+
+/* ---------------- render ---------------- */
+const MEMO = {};
+function memo(name, sig, fn) {
+  if (MEMO[name] === sig) return;
+  MEMO[name] = sig;
+  fn();
+}
+
+function drawIdent() {
+  $("#rig").firstChild.textContent = S.model || "—";
+  $("#rigver").textContent = S.version ? " firmware " + S.version : "";
+  $("#busport").textContent = S.port || "—";
+  $("#opwrap").hidden = !S.handle;
+  if (S.handle) $("#ophandle").textContent = S.handle;
+  $("#bandcode").textContent = S.band === null ? "—" : S.band;
+  $("#bandspans").textContent = S.band === null ? "—" : spanLabel(0) + " / " + spanLabel(1);
+  $("#plansrc").textContent = "plan: " + (S.plan.error ? "unreadable"
+    : S.plan.bands.length ? S.plan.source.split("/").pop() : "none configured");
+  $("#stephint").textContent = String(step() / 1000).replace(/\.0+$/, "") + " kHz";
+  $("#lgvm").textContent = S.keys === null ? "VFO / memory (bindings not read yet)"
+    : S.vm ? "VFO / memory (mic key " + S.vm + ")"
+    : "VFO / memory — no mic key is bound to V/M, so this does nothing";
+
+  const dot = $("#linkdot"), link = $("#buslink");
+  const h = S.health;
+  if (S.offline) { dot.className = "linkdot dead"; link.textContent = "server not answering"; }
+  else if (!h) { dot.className = "linkdot wait"; link.textContent = "connecting"; }
+  else if (h.last_reply === null && h.ok) { dot.className = "linkdot wait"; link.textContent = "starting"; }
+  else if (!h.ok) {
+    dot.className = "linkdot dead";
+    link.textContent = "bus not answering" + (h.error ? " · " + h.error : "");
+  } else {
+    dot.className = "linkdot";
+    link.textContent = "bus ok · heard " + h.last_reply + " s ago";
+  }
+  link.title = h && h.error ? h.error : "";
+}
+
+function drawBusy() {
+  const b = S.busy;
+  document.body.classList.toggle("busy", !!b);
+  if (!b) return;
+  $("#busywhat").textContent = b.what || "the bus is busy";
+  $("#busydetail").textContent = b.detail || "";
+  const countable = !!b.total && b.done !== null && b.done !== undefined;
+  $("#busybartrack").classList.toggle("indet", !countable);
+  $("#busybarfill").style.width = countable ? (b.done / b.total * 100) + "%" : "100%";
+  $("#busyeta").textContent = countable && b.done > 0 && b.started
+    ? "about " + Math.max(1, Math.round(b.started / b.done * (b.total - b.done))) + " s left"
+    : (b.started || 0) + " s so far";
+}
+
+function drawAges() {
+  const cell = (label, tier) => `<i>${label} <b class="${tierStale(tier) ? "old" : ""}">${
+    S.ages[tier] === undefined || S.ages[tier] === null
+      ? "—" : S.ages[tier].toFixed(1) + " s"}</b></i>`;
+  $("#ages").innerHTML = S.offline || !S.ready || S.ages.status === undefined
+    ? `<i>readings <b class="old">unknown</b></i>`
+    : cell("carrier", "status") + cell("settings", "settings")
+      + cell("slot/mode", "live") + cell("record", "record");
+  const r = S.recordFor;
+  $("#recordage").textContent = !S.ready || S.offline || S.ages.record === undefined
+      ? "no reading yet"
+    : recordElsewhere()
+      ? "record still describes " + (r.vfo ? "slot " + r.slot + " VFO" : "memory " + r.channel)
+      : "record " + (S.ages.record === undefined ? "—" : S.ages.record.toFixed(1) + " s");
+}
+
+function setRange(id, field, max) {
+  const el = $(id);
+  const v = val(field);
+  if (v !== null && !held(field)) el.value = v;
+  const off = S.offline || !!S.busy || v === null;
+  if (el.disabled !== off) el.disabled = off;
+  const seen = shown(field);
+  const num = $(id + "num");
+  num.textContent = seen === null ? "—" : seen + "/" + max;
+  num.classList.toggle("commanded", commanded(field));
+  num.classList.toggle("unconf", unconfirmed(field));
+}
+
+function render() {
+  MEMO.chsig = JSON.stringify([S.chRev, S.channels === null, S.chError]);
+  drawIdent();
+  drawBusy();
+  drawAges();
+  memo("freq", [val("hz"), S.sel, commanded("hz"), unconfirmed("hz"), known(),
+                S.band, recordElsewhere(), busDead()].join("|"), drawFreq);
+  memo("annu", [S.offline, S.ready, busDead(), S.busy && S.busy.op, S.cosA, S.cosB, S.mon,
+                S.dw, S.scan, S.scanCh, S.duplex, S.offset, S.toneTx, val("bw"), val("power"),
+                tierStale("status"), tierStale("settings"), tierStale("live"),
+                tierStale("record"), S.vfo, S.channel, MEMO.chsig].join("|"),
+       drawAnnunciators);
+  drawSpans();
+  memo("act", HIST.A.join("") + HIST.B.join("") + (S.offline || !!S.busy), drawAct);
+  memo("ruler", [S.centre, S.win, val("hz"), S.band, viewSpan(), MEMO.chsig, S.plan.bands.length,
+                 S.plan.source, commanded("hz"), unconfirmed("hz")].join("|"), drawRuler);
+  memo("keys", JSON.stringify(S.keys), drawKeys);
+  updateKeys();
+  drawMemoryMode();
+  memo("rows", [MEMO.chsig, $("#filter").value, $("#fscan").checked, $("#fempty").checked,
+                S.channel, S.vfo, S.bookSel, S.band].join("|"), drawRows);
+  memo("detail", [S.bookSel, MEMO.chsig, S.channel, S.vfo].join("|"), drawDetail);
+
+  setRange("#vol", "vol", 36);
+  setRange("#sql", "sql", 9);
+  const old = S.offline || !S.ready || busDead() || tierStale("record");
+  const pwOld = old && !commanded("power"), bwOld = old && !commanded("bw");
+  $$("#pwr button").forEach(b => {
+    b.setAttribute("aria-pressed", !pwOld && b.dataset.v === val("power"));
+    b.classList.toggle("commanded", commanded("power") && b.dataset.v === S.cmd.power.value);
+    b.classList.toggle("unconf", unconfirmed("power") && b.dataset.v === S.cmd.power.value);
+  });
+  $$("#bw button").forEach(b => {
+    b.setAttribute("aria-pressed", !bwOld && +b.dataset.v === val("bw"));
+    b.classList.toggle("commanded", commanded("bw") && +b.dataset.v === S.cmd.bw.value);
+    b.classList.toggle("unconf", unconfirmed("bw") && +b.dataset.v === S.cmd.bw.value);
+  });
+  $("#dupval").innerHTML = old || S.duplex === null ? "&mdash;"
+    : S.duplex === "simplex" ? "simplex"
+    : S.duplex === "split" ? "split"
+    : S.offset === null ? (S.duplex === "-" ? "&minus;" : "+") + "&nbsp;unreadable"
+    : (S.duplex === "-" ? "&minus;" : "+") + khz(S.offset) + " kHz";
+  $("#tonetx").textContent = old ? "—" : S.toneTx || "—";
+  $("#tonerx").textContent = old ? "—" : S.toneRx || "—";
+  for (const id of ["#dupval", "#tonetx", "#tonerx"])
+    $(id).title = old ? unread() : "";
+  $("#occcount").textContent = S.channels === null ? "not read yet"
+    : S.channels.length + " of " + SLOTS + " programmed";
+  $("#cachenote").textContent = !S.book ? ""
+    : "from the " + S.book.source + (S.book.read_at ? " · read " + S.book.read_at : "")
+      + (S.book.cache_error ? " · not cached: " + S.book.cache_error : "");
+  $("#refresh").disabled = !!S.busy || S.offline;
+}
+
+/* ---------------- wiring ---------------- */
+const dragging = {vol: false, sql: false};
+
+function wireRange(id, field, label, max) {
+  const el = $(id);
+  el.addEventListener("pointerdown", () => { dragging[field] = true; });
+  el.addEventListener("pointerup", () => { dragging[field] = false; });
+  el.addEventListener("pointercancel", () => { dragging[field] = false; });
+  el.oninput = e => command(field, +e.target.value, label + " " + e.target.value, SLIDE_DEBOUNCE);
+  el.onchange = e => {
+    dragging[field] = false;
+    command(field, +e.target.value, label + " " + e.target.value);
+  };
+}
+
+wireRange("#vol", "vol", "volume", 36);
+wireRange("#sql", "sql", "squelch", 9);
+
+let resizeT = 0;
+addEventListener("resize", () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => { delete MEMO.ruler; render(); }, 150);
+});
+
+$$("#pwr button").forEach(b => b.onclick = () => command("power", b.dataset.v, "power " + b.dataset.v));
+$$("#bw button").forEach(b => b.onclick = () =>
+  command("bw", +b.dataset.v, "bandwidth " + (+b.dataset.v / 1000) + " kHz"));
+
+$("#tovfo").onclick = () => setMode(true);
+$("#slotA").onclick = () => pickSlot("A");
+$("#slotB").onclick = () => pickSlot("B");
+$("#filter").oninput = render;
+$("#fscan").onchange = render;
+$("#fempty").onchange = render;
+
+$$("#zoom button").forEach(b => b.onclick = () => {
+  S.win = +b.dataset.w;
+  $$("#zoom button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  render();
+});
+
+$$(".span").forEach(el => el.onclick = () => {
+  const i = +el.dataset.span;
+  if (viewSpan() === i) { S.centre = null; render(); return; }
+  S.centre = (limits()[i][0] + limits()[i][1]) / 2;
+  render();
+});
+
+$("#theme").onclick = () => {
+  const now = document.documentElement.getAttribute("data-theme");
+  const dark = now ? now === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const next = dark ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  $("#theme").firstChild.textContent = next === "dark" ? "Light" : "Dark";
+  try { localStorage.setItem("at778-theme", next); } catch (e) {}
+};
+
+$("#nokeys").onchange = e => {
+  try { localStorage.setItem("at778-nokeys", e.target.checked ? "1" : "0"); } catch (e2) {}
+};
+
+$("#help").onclick = () => $("#legend").classList.toggle("show");
+$("#copylink").onclick = () => copyLink();
+$("#refresh").onclick = refreshChannels;
+
+async function refreshChannels() {
+  if (S.busy) { flashBusy(); return; }
+  if (S.offline) { note("the server is not answering", "warn"); return; }
+  const n = S.book ? S.book.occupied_count : null;
+  if (!confirm((n === null ? "Re-read the memory channels from the radio?"
+                           : "Re-read all " + n + " programmed memories from the radio?")
+      + "\n\nThe bus carries one master, so the console is locked until it finishes.")) return;
+  const res = await api("/channels/refresh", {});
+  if (!res.ok) { fail("refresh", res); return; }
+  S.busy = res.data.busy;
+  logline("cmd", "BUSY", "bus locked &mdash; re-reading the memory channels");
+  render();
+  if (!S.busy) await busyEnded("channels");
+}
+
+$("#entry").onkeydown = e => {
+  e.stopPropagation();
+  if (e.key === "Escape") { e.target.value = ""; e.target.blur(); }
+  if (e.key !== "Enter") return;
+  const t = e.target.value.trim();
+  const named = (S.channels || []).filter(c => (c.name || "").toLowerCase() === t.toLowerCase());
+  if (named.length > 1) {
+    note(named.length + " memories are named " + t + " — pick one from the list", "warn");
+    $("#filter").value = t;
+    render();
+    return;
+  }
+  if (named.length === 1) { tuneTo(named[0]); e.target.value = ""; return; }
+  const f = parseFloat(t);
+  if (!isFinite(f)) { note("type a frequency in MHz, or a memory name", "warn"); return; }
+  const hz = Math.round(f * 1e6 / 10) * 10;
+  if (!inBand(hz)) {
+    note(mhz(hz) + " MHz is outside " + spanLabel(0) + " and " + spanLabel(1) + " — not sent",
+         "warn");
+    return;
+  }
+  const snapped = Math.round(hz / step()) * step();
+  if (snapped !== hz) note("snapped to the " + (step() / 1000) + " kHz step: " + mhz(snapped), "warn");
+  command("hz", snapped, mhz(snapped) + " MHz");
+  e.target.value = "";
+};
+
+$("#filter").onkeydown = e => {
+  e.stopPropagation();
+  const list = (S.channels || []).filter(matches);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const i = list.findIndex(c => c.number === S.bookSel);
+    const j = e.key === "ArrowDown" ? Math.min(list.length - 1, i + 1) : Math.max(0, i - 1);
+    if (list[j]) selectChannel(list[j].number, true);
+  }
+  if (e.key === "Enter") {
+    const c = list.find(x => x.number === S.bookSel) || list[0];
+    if (c) tuneTo(c);
+  }
+  if (e.key === "Escape") { e.target.value = ""; render(); e.target.blur(); $("#freq").focus(); }
+};
+
+/* ---------------- keyboard ---------------- */
+function typing(e) {
+  const t = e.target;
+  return t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA"
+      || t.isContentEditable;
+}
+
+function tune(dir, wide) {
+  if (!known()) return;
+  if (!wide) { stepDigit(S.sel, dir); return; }
+  const next = val("hz") + dir * step();
+  if (!inBand(next)) { note("that step leaves the radio's tunable range", "warn"); return; }
+  command("hz", next, mhz(next) + " MHz");
+}
+
+const bump = (field, v, label) => command(field, v, label + " " + v, SLIDE_DEBOUNCE);
+
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.keyCode === 229) return;
+  if (e.key === "Escape") {
+    $("#legend").classList.remove("show");
+    if (!typing(e)) $("#freq").focus();
+    return;
+  }
+  if (typing(e)) return;
+  if (e.key === "?") { $("#legend").classList.toggle("show"); return; }
+  if ($("#nokeys").checked) return;
+
+  const arrow = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key);
+  const writes = arrow || "1234vb[]-=+".includes(e.key) || e.key === "R";
+  if (writes && S.busy && !(e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    flashBusy();
+    return;
+  }
+  if (arrow) {
+    e.preventDefault();
+    if (e.key === "ArrowLeft") { S.sel = Math.max(0, S.sel - 1); render(); }
+    else if (e.key === "ArrowRight") { S.sel = Math.min(7, S.sel + 1); render(); }
+    else tune(e.key === "ArrowUp" ? 1 : -1, e.shiftKey);
+    return;
+  }
+  if (e.repeat && e.key !== "[" && e.key !== "]" && e.key !== "-" && e.key !== "="
+      && e.key !== "+") return;
+
+  switch (e.key) {
+    case "T": $("#theme").click(); break;
+    case "R": $("#refresh").click(); break;
+    case "L": copyLink(); break;
+    case "/": e.preventDefault(); $("#filter").focus(); break;
+    case "f": e.preventDefault(); $("#entry").focus(); break;
+    case "b": pickSlot(S.slot === "A" ? "B" : "A"); break;
+    case "v": setMode(!S.vfo); break;
+    case "1": case "2": case "3": case "4":
+      if (S.keys && S.keys[+e.key - 1]) press(S.keys[+e.key - 1]);
+      break;
+    case "[": if (val("sql") !== null) bump("sql", Math.max(0, val("sql") - 1), "squelch"); break;
+    case "]": if (val("sql") !== null) bump("sql", Math.min(9, val("sql") + 1), "squelch"); break;
+    case "-": if (val("vol") !== null) bump("vol", Math.max(1, val("vol") - 1), "volume"); break;
+    case "=": case "+":
+      if (val("vol") !== null) bump("vol", Math.min(36, val("vol") + 1), "volume");
+      break;
+  }
+});
+
+/* ---------------- boot ---------------- */
+try {
+  const t = localStorage.getItem("at778-theme");
+  if (t) document.documentElement.setAttribute("data-theme", t);
+  $("#nokeys").checked = localStorage.getItem("at778-nokeys") === "1";
+} catch (e) {}
+{
+  const now = document.documentElement.getAttribute("data-theme");
+  const dark = now ? now === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  $("#theme").firstChild.textContent = dark ? "Light" : "Dark";
+}
+
+async function busyEnded(op) {
+  if (op !== "channels" && op !== "startup") return;
+  bootWait = BOOT_WAIT;
+  await loadChannels(true);
+  if (S.channels) note("memory list read — " + S.channels.length + " channels from the "
+    + S.book.source, "ok", "BUSY");
+  render();
+}
+
+async function loop() {
+  for (;;) {
+    const before = S.busy ? S.busy.op : null;
+    await poll();
+    const after = S.busy ? S.busy.op : null;
+    if (!before && after) logline("cmd", "BUSY", esc(S.busy.what));
+    if (before && !after) await busyEnded(before);
+    await sleep(S.offline ? OFFLINE_TICK : TICK);
+  }
+}
+
+render();
+bootstrap();
+loop();
+$("#freq").focus();
+</script>
+</body>
+</html>
