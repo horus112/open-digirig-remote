@@ -28,7 +28,15 @@ def _service(request: Request) -> TransceiverService:
 def get_health(request: Request) -> dict[str, Any]:
     service = _service(request)
     ws_manager = request.app.state.ws_manager
-    return service.get_health_payload(active_clients=ws_manager.client_count())
+    payload = service.get_health_payload(active_clients=ws_manager.client_count())
+    webrtc = getattr(request.app.state, "webrtc", None)
+    if webrtc is not None:
+        payload["webrtc"] = {
+            "available": webrtc.available,
+            "rx_running": webrtc.status()["rx_running"],
+            "active_sessions": webrtc.status()["active_sessions"],
+        }
+    return payload
 
 
 @router.get("/config", dependencies=[Depends(verify_rest_auth)])

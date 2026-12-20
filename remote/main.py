@@ -12,9 +12,11 @@ from fastapi import FastAPI
 
 from remote import __version__
 from remote.api.rest import router as rest_router
+from remote.api.webrtc import router as webrtc_router
 from remote.api.ws import ConnectionManager
 from remote.api.ws import router as ws_router
 from remote.config import Settings, get_settings
+from remote.core.audio_webrtc import WebRtcAudioManager
 from remote.core.poller import RadioPoller
 from remote.core.service import TransceiverService
 from remote.core.watchdog import PttWatchdog
@@ -47,6 +49,12 @@ def create_app(
         lockout_cooldown_s=cfg.ptt_lockout_cooldown_s,
         check_interval_s=watchdog_check_interval_s,
     )
+    webrtc = WebRtcAudioManager(
+        hw.audio,
+        watchdog,
+        hw.gpio,
+        ice_servers=cfg.parsed_ice_servers(),
+    )
     service = TransceiverService(
         cfg,
         hw,
@@ -54,6 +62,7 @@ def create_app(
         repo,
         broadcast_fn=ws_manager.broadcast,
         subscriber_count_fn=ws_manager.client_count,
+        on_ptt_off_fn=webrtc.flush_tx_silence,
     )
     poller = RadioPoller(service)
 
@@ -66,29 +75,31 @@ def create_app(
             watchdog.install_signal_handlers()
 
         loop = asyncio.get_running_loop()
+        webrtc.bind_event_loop(loop)
         service.bind_event_loop(
             loop,
             broadcast_fn=ws_manager.broadcast,
             subscriber_count_fn=ws_manager.client_count,
         )
 
-        # Populate initial radio snapshot before serving requests.
+        # Populate initial radio snapshot and start shared RX capture (live meter + WebRTC fan-out).
         await service.refresh_snapshot(broadcast_delta=False)
-        if hw.audio.is_mock:
-            hw.audio.start_rx()
+        webrtc.start_rx_capture()
         if enable_poller:
             poller.start()
 
         logger.info(
-            "RT95 Remote started (mock=%s, serial=%s, db=%s)",
+            "RT95 Remote started (mock=%s, serial=%s, db=%s, webrtc=%s)",
             hw.mock_mode,
             cfg.serial_port,
             cfg.database_path,
+            webrtc.available,
         )
         try:
             yield
         finally:
             await poller.stop()
+            await webrtc.close_all()
             watchdog.stop()
             hw.close()
             db.close()
@@ -104,11 +115,13 @@ def create_app(
     app.state.db = db
     app.state.channels = repo
     app.state.watchdog = watchdog
+    app.state.webrtc = webrtc
     app.state.ws_manager = ws_manager
     app.state.service = service
     app.state.poller = poller
 
     app.include_router(rest_router)
+    app.include_router(webrtc_router)
     app.include_router(ws_router)
     return app
 

@@ -289,4 +289,7 @@ async def ws_control(websocket: WebSocket) -> None:
     finally:
         # CRITICAL SAFETY: synchronously release PTT if this client held TX.
         service.watchdog.on_client_disconnect(client_id)
+        webrtc = getattr(websocket.app.state, "webrtc", None)
+        if webrtc is not None:
+            await webrtc.close_for_client(client_id)
         await manager.unregister(client_id)

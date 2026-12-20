@@ -48,12 +48,19 @@ class Settings(BaseSettings):
     audio_output_device: str | None = Field(default=None)
     audio_sample_rate: int = Field(default=48000, ge=8000, le=96000)
     audio_frame_ms: int = Field(default=20, ge=10, le=60)
+    webrtc_ice_servers: str = Field(
+        default="",
+        description="Comma-separated STUN/TURN URLs (leave empty for local LAN/VPN host ICE).",
+    )
 
     # Server & persistence
     host: str = Field(default="0.0.0.0")
     port: int = Field(default=8080, ge=1, le=65535)
     database_path: Path = Field(default=Path("./data/channels.db"))
     auth_token: str | None = Field(default=None)
+
+    def parsed_ice_servers(self) -> list[str]:
+        return [u.strip() for u in self.webrtc_ice_servers.split(",") if u.strip()]
 
     @model_validator(mode="after")
     def _validate_consistency(self) -> Settings:

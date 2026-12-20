@@ -35,6 +35,24 @@ def _import_sounddevice() -> Any:
     return sd
 
 
+def _resolve_device(sd: Any, selector: str | None, *, is_input: bool) -> int | str | None:
+    """Resolve an audio device selector by integer index or case-insensitive substring."""
+    if selector is None:
+        return None
+    text = selector.strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+
+    channel_key = "max_input_channels" if is_input else "max_output_channels"
+    needle = text.lower()
+    for idx, dev in enumerate(sd.query_devices()):
+        if int(dev.get(channel_key, 0)) > 0 and needle in str(dev.get("name", "")).lower():
+            return idx
+    return text
+
+
 class AudioReal(AudioHAL):
     """Real USB soundcard AudioHAL (e.g. C-Media CM108 via ALSA/PipeWire)."""
 
@@ -79,8 +97,9 @@ class AudioReal(AudioHAL):
                     except Exception:
                         logger.debug("RX audio callback raised an exception", exc_info=True)
 
+            input_dev = _resolve_device(sd, self._input_device, is_input=True)
             self._rx_stream = sd.InputStream(
-                device=self._input_device,
+                device=input_dev,
                 samplerate=self.sample_rate,
                 channels=1,
                 dtype="int16",
@@ -104,8 +123,9 @@ class AudioReal(AudioHAL):
     def _ensure_tx_stream(self) -> Any:
         if self._tx_stream is None:
             sd = _import_sounddevice()
+            output_dev = _resolve_device(sd, self._output_device, is_input=False)
             self._tx_stream = sd.RawOutputStream(
-                device=self._output_device,
+                device=output_dev,
                 samplerate=self.sample_rate,
                 channels=1,
                 dtype="int16",

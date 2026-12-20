@@ -47,6 +47,7 @@ class TransceiverService:
         *,
         broadcast_fn: BroadcastFn | None = None,
         subscriber_count_fn: SubscriberCountFn | None = None,
+        on_ptt_off_fn: Callable[[], None] | None = None,
     ) -> None:
         self.settings = settings
         self.hardware = hardware
@@ -55,6 +56,7 @@ class TransceiverService:
         self.state = RadioStateStore()
         self._broadcast_fn = broadcast_fn
         self._subscriber_count_fn = subscriber_count_fn
+        self._on_ptt_off_fn = on_ptt_off_fn
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def bind_event_loop(
@@ -98,6 +100,11 @@ class TransceiverService:
             logger.debug("Event loop closed while scheduling broadcast %s", msg_type)
 
     def _on_watchdog_state_change(self, status: PttStatus) -> None:
+        if not status.active and self._on_ptt_off_fn is not None:
+            try:
+                self._on_ptt_off_fn()
+            except Exception:
+                logger.debug("on_ptt_off_fn hook failed", exc_info=True)
         self._schedule_broadcast("ptt.state", status.to_dict())
 
     def _on_watchdog_forced_off(self, reason: str, status: PttStatus) -> None:
