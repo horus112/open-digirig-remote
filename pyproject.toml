@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rt95-remote"
+version = "0.1.0"
+description = "Remote control and bidirectional WebRTC audio server for Retevis RT95 / AnyTone AT-778UV on Raspberry Pi"
+readme = "docs/ARCHITECTURE.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "pyserial>=3.5",
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+# Raspberry-Pi-spezifische Pakete (nur fuer echtes Hardware-Deployment auf Linux/RPi)
+pi = [
+    "gpiod>=2.1; sys_platform == 'linux'",
+    "gpiozero>=2.0; sys_platform == 'linux'",
+    "lgpio>=0.2.2; sys_platform == 'linux'",
+]
+# WebRTC & echte Soundkarten-Anbindung (Phase 3)
+audio = [
+    "aiortc>=1.9",
+    "sounddevice>=0.4.6",
+]
+# Lokale Entwicklung & Tests am PC (Windows/macOS/Linux im Mock-Modus)
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+rt95-remote = "remote.main:cli"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["remote*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "console"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["console", "harness"]
