@@ -228,7 +228,7 @@ class PttWatchdog:
         try:
             self._gpio.set_ptt(False)
         except Exception:
-            logger.error("Failed to release PTT GPIO during failsafe", exc_info=True)
+            logger.exception("Failed to release PTT GPIO during failsafe")
 
     def _build_status_locked(self, now: float) -> PttStatus:
         if self._mode == PttMode.TX_ACTIVE:
