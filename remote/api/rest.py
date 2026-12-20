@@ -154,3 +154,18 @@ async def tune_channel(request: Request, channel_id: int) -> dict[str, Any]:
     except (ValueError, RadioError) as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     return {"tuned_channel": channel.model_dump(), "radio": radio_state}
+
+
+@router.post("/mock/cos", dependencies=[Depends(verify_rest_auth)])
+async def set_mock_cos(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
+    """Mock-only helper to toggle simulated RX carrier/COS (1 kHz test tone + S-meter)."""
+    hardware = request.app.state.hardware
+    if not hardware.mock_mode:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Mock endpoints are disabled in real hardware mode",
+        )
+    active = bool(payload.get("active", False))
+    hardware.radio.set_mock_cos(cos_a=active, cos_b=active)
+    await _service(request).poll_status_once()
+    return {"mock_cos": active}

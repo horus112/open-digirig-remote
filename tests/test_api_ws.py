@@ -279,3 +279,33 @@ def test_ws_missing_heartbeat_triggers_watchdog_forced_off(tmp_path: Path) -> No
         forced_msg = _recv_until_type(ws, "ptt.forced_off", max_messages=10)
         assert forced_msg["payload"]["reason"] == "heartbeat_timeout"
         assert app.state.hardware.gpio.get_ptt() is False
+
+
+def test_web_ui_static_assets_and_mock_cos_endpoint(tmp_path: Path) -> None:
+    app = _make_test_app(tmp_path)
+    with TestClient(app) as client:
+        r_index = client.get("/")
+        assert r_index.status_code == 200
+        assert "RT95 / AT-778UV" in r_index.text
+        assert "./js/app.js" in r_index.text
+
+        for asset in (
+            "/css/styles.css",
+            "/js/app.js",
+            "/js/ws-client.js",
+            "/js/webrtc-client.js",
+            "/js/meter.js",
+            "/js/channels.js",
+        ):
+            resp = client.get(asset)
+            assert resp.status_code == 200, f"expected 200 for {asset}"
+
+        # Mock COS helper toggles carrier state in mock mode
+        r_cos = client.post("/api/v1/mock/cos", json={"active": True})
+        assert r_cos.status_code == 200
+        assert r_cos.json()["mock_cos"] is True
+        assert client.get("/api/v1/state").json()["radio"]["cos_a"] is True
+
+        r_cos_off = client.post("/api/v1/mock/cos", json={"active": False})
+        assert r_cos_off.status_code == 200
+        assert client.get("/api/v1/state").json()["radio"]["cos_a"] is False

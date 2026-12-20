@@ -45,6 +45,9 @@ rt95-remote = "remote.main:cli"
 where = ["."]
 include = ["remote*"]
 
+[tool.setuptools.package-data]
+remote = ["web/*.html", "web/css/*.css", "web/js/*.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "console"]

@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>RT95 / AT-778UV Remote Transceiver</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-dot" id="ws-dot" title="WebSocket-Status"></span>
+      <div>
+        <h1 class="brand-title">RT95 / AT-778UV <span class="brand-sub">Remote</span></h1>
+        <div class="brand-meta" id="rig-ident">Verbinde mit Transceiver…</div>
+      </div>
+    </div>
+
+    <div class="topbar-status">
+      <span class="badge badge-mock hidden" id="badge-mock">MOCK-MODUS</span>
+      <span class="badge badge-neutral" id="badge-ws">WS: Getrennt</span>
+      <span class="badge badge-neutral" id="badge-rtt">-- ms</span>
+      <span class="badge badge-neutral" id="badge-audio">Audio: Aus</span>
+      <button type="button" class="btn btn-icon" id="btn-auth" title="Auth-Token setzen" aria-label="Auth-Token">🔑</button>
+      <button type="button" class="btn btn-icon" id="btn-theme" title="Hell/Dunkel umschalten" aria-label="Design umschalten">☀️</button>
+    </div>
+  </header>
+
+  <div class="alert-banner alert-warn hidden" id="banner-memory">
+    <strong>Achtung — Memory-Modus aktiv:</strong> Schreibzugriffe und PTT sind gesperrt, um gespeicherte Kanäle im Codeplug zu schützen. Bitte Gerät am Bedienteil auf <strong>VFO</strong> stellen.
+  </div>
+  <div class="alert-banner alert-danger hidden" id="banner-forced-off"></div>
+
+  <main class="layout">
+    <!-- ==================== LINKE SPALTE: TRANSCEIVER ==================== -->
+    <section class="col-rig">
+      <!-- Digitales VFO-Display & S-Meter -->
+      <article class="card vfo-card">
+        <div class="vfo-header">
+          <div class="badge-row">
+            <button type="button" class="slot-pill active" id="btn-slot-a">VFO A</button>
+            <button type="button" class="slot-pill" id="btn-slot-b">VFO B</button>
+            <span class="badge badge-info" id="badge-mode">VFO</span>
+            <span class="badge badge-rx" id="badge-rx">RX / COS</span>
+            <span class="badge badge-tx" id="badge-tx">TX</span>
+            <span class="badge badge-lockout hidden" id="badge-lockout">LOCKOUT</span>
+          </div>
+          <span class="active-ch-tag hidden" id="active-channel-badge"></span>
+        </div>
+
+        <div class="freq-display-wrap">
+          <div class="freq-readout" id="freq-readout" title="Frequenz in MHz">145.500<span class="freq-sub">00</span></div>
+          <span class="freq-unit">MHz</span>
+        </div>
+
+        <form class="freq-form" id="freq-form">
+          <div class="freq-input-group">
+            <input
+              type="text"
+              inputmode="decimal"
+              id="freq-input"
+              class="input mono"
+              placeholder="z. B. 145.500"
+              aria-label="Frequenz in MHz"
+            />
+            <button type="submit" class="btn btn-primary">Setzen</button>
+          </div>
+          <div class="quick-freq-row">
+            <button type="button" class="btn btn-sm" data-quick-freq="145500000">2m 145.500</button>
+            <button type="button" class="btn btn-sm" data-quick-freq="433500000">70cm 433.500</button>
+            <button type="button" class="btn btn-sm btn-hw" id="btn-hw-down" title="Hardware DOWN-Impuls (GPIO 22)">▼ DOWN</button>
+            <button type="button" class="btn btn-sm btn-hw" id="btn-hw-up" title="Hardware UP-Impuls (GPIO 27)">▲ UP</button>
+          </div>
+        </form>
+
+        <!-- S-Meter-Ersatz (Live-RX-Pegelmeter aus 10-Hz audio.level) -->
+        <div class="meter-block">
+          <div class="meter-label-row">
+            <span>RX-Pegel (S-Meter-Ersatz)</span>
+            <span class="mono" id="rx-db-text">-96.0 dBFS</span>
+          </div>
+          <canvas id="rx-meter-canvas" class="meter-canvas" width="460" height="24"></canvas>
+          <div class="meter-scale mono">
+            <span>-90</span><span>-70</span><span>-50</span><span>-30</span><span>-15</span><span>0 dB</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Sicherheitskritische PTT-Steuerung -->
+      <article class="card ptt-card">
+        <div class="ptt-top-row">
+          <div class="ptt-status-info">
+            <span class="ptt-state-label" id="ptt-state-label">BEREIT (RX)</span>
+            <span class="ptt-hb-dot" id="ptt-hb-dot" title="PTT-Heartbeat"></span>
+          </div>
+          <div class="tot-readout mono" id="tot-readout">00:00 / 03:00</div>
+        </div>
+
+        <div class="tot-bar-track">
+          <div class="tot-bar-fill" id="tot-bar-fill"></div>
+        </div>
+
+        <div class="ptt-actions">
+          <button
+            type="button"
+            class="btn-ptt"
+            id="btn-ptt"
+            aria-label="Push to Talk gedrückt halten"
+          >
+            <span class="ptt-main-text">PTT HALTEN</span>
+            <span class="ptt-hint">Touch / Maus oder Leertaste</span>
+          </button>
+
+          <button
+            type="button"
+            class="btn-emergency"
+            id="btn-emergency-stop"
+            title="Sofortige PTT-Zwangsabschaltung (auch bei anderem TX-Client)"
+          >
+            NOT-AUS
+          </button>
+        </div>
+
+        <div class="meter-block compact">
+          <div class="meter-label-row">
+            <span>TX-Mikrofonpegel (PTT-Gated)</span>
+            <span class="mono" id="tx-db-text">-96.0 dBFS</span>
+          </div>
+          <div class="tx-bar-track">
+            <div class="tx-bar-fill" id="tx-bar-fill"></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- HF-Parameter, Töne, Squelch & Volume -->
+      <article class="card controls-card">
+        <h2 class="card-title">Transceiver-Parameter</h2>
+
+        <!-- Volume & Squelch (entprellt zum EEPROM-Schutz) -->
+        <div class="sliders-grid">
+          <div class="slider-control">
+            <div class="slider-header">
+              <label for="slider-volume">Lautstärke (Rig)</label>
+              <span class="mono"><strong id="val-volume">12</strong> / 36 <small id="sync-volume" class="sync-tag"></small></span>
+            </div>
+            <input type="range" id="slider-volume" min="1" max="36" step="1" value="12" />
+          </div>
+
+          <div class="slider-control">
+            <div class="slider-header">
+              <label for="slider-squelch">Squelch</label>
+              <span class="mono"><strong id="val-squelch">3</strong> / 9 <small id="sync-squelch" class="sync-tag"></small></span>
+            </div>
+            <input type="range" id="slider-squelch" min="0" max="9" step="1" value="3" />
+          </div>
+        </div>
+
+        <!-- Power & Bandwidth -->
+        <div class="param-grid">
+          <div class="param-group">
+            <span class="param-label">Sendeleistung</span>
+            <div class="seg-group" id="power-group">
+              <button type="button" class="seg-btn" data-power="low">LOW</button>
+              <button type="button" class="seg-btn" data-power="medium">MID</button>
+              <button type="button" class="seg-btn" data-power="high">HIGH</button>
+            </div>
+          </div>
+
+          <div class="param-group">
+            <span class="param-label">Bandbreite</span>
+            <div class="seg-group" id="bw-group">
+              <button type="button" class="seg-btn" data-bw="12500">12.5 kHz</button>
+              <button type="button" class="seg-btn" data-bw="20000">20 kHz</button>
+              <button type="button" class="seg-btn" data-bw="25000">25 kHz</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Offset / Ablage (v1: nur Simplex 0 und Negativ -) -->
+        <div class="param-group">
+          <span class="param-label">Relais-Ablage (v1: Simplex &amp; Negativ <code>-</code>)</span>
+          <div class="offset-row">
+            <select id="offset-duplex" class="select select-sm" aria-label="Duplex">
+              <option value="simplex">Simplex (0)</option>
+              <option value="-">Negativ (-)</option>
+            </select>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="offset-mhz"
+              class="input mono"
+              placeholder="0.000"
+              aria-label="Ablage in MHz"
+            />
+            <button type="button" class="btn btn-sm" id="btn-offset-apply">OK</button>
+            <button type="button" class="btn btn-sm" data-preset-offset="0">0</button>
+            <button type="button" class="btn btn-sm" data-preset-offset="600000">-0.6</button>
+            <button type="button" class="btn btn-sm" data-preset-offset="7600000">-7.6</button>
+          </div>
+        </div>
+
+        <!-- TX & RX Subtöne (CTCSS / DCS) -->
+        <div class="tones-grid">
+          <div class="tone-box">
+            <span class="param-label">TX-Ton</span>
+            <div class="tone-row">
+              <select id="tx-tone-mode" class="select select-sm">
+                <option value="off">Aus</option>
+                <option value="ctcss">CTCSS</option>
+                <option value="dcs">DCS</option>
+              </select>
+              <select id="tx-ctcss" class="select select-sm hidden"></select>
+              <input type="text" id="tx-dcs" class="input input-xs mono hidden" placeholder="023" maxlength="3" />
+              <label class="check-inline hidden" id="tx-dcs-inv-wrap">
+                <input type="checkbox" id="tx-dcs-inv" /> Inv
+              </label>
+              <button type="button" class="btn btn-sm" id="btn-tx-tone-apply">OK</button>
+            </div>
+          </div>
+
+          <div class="tone-box">
+            <span class="param-label">RX-Ton</span>
+            <div class="tone-row">
+              <select id="rx-tone-mode" class="select select-sm">
+                <option value="off">Aus</option>
+                <option value="ctcss">CTCSS</option>
+                <option value="dcs">DCS</option>
+              </select>
+              <select id="rx-ctcss" class="select select-sm hidden"></select>
+              <input type="text" id="rx-dcs" class="input input-xs mono hidden" placeholder="023" maxlength="3" />
+              <label class="check-inline hidden" id="rx-dcs-inv-wrap">
+                <input type="checkbox" id="rx-dcs-inv" /> Inv
+              </label>
+              <button type="button" class="btn btn-sm" id="btn-rx-tone-apply">OK</button>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Bidirektionales WebRTC-Audio -->
+      <article class="card audio-card">
+        <div class="card-header-row">
+          <h2 class="card-title">WebRTC Audio (RX / TX)</h2>
+          <div class="audio-btn-row">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-audio-toggle">Audio verbinden</button>
+            <button type="button" class="btn btn-sm" id="btn-rx-mute">RX Stumm</button>
+          </div>
+        </div>
+
+        <div class="audio-grid">
+          <div class="slider-control">
+            <div class="slider-header">
+              <label for="slider-browser-vol">Browser-Lautstärke</label>
+              <span class="mono" id="val-browser-vol">100 %</span>
+            </div>
+            <input type="range" id="slider-browser-vol" min="0" max="100" step="1" value="100" />
+          </div>
+
+          <div class="param-group">
+            <label class="param-label" for="select-mic">Mikrofon (TX)</label>
+            <select id="select-mic" class="select">
+              <option value="">Standard-Mikrofon</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="audio-filters-row">
+          <label class="check-inline">
+            <input type="checkbox" id="chk-aec" checked /> Echo Cancellation
+          </label>
+          <label class="check-inline">
+            <input type="checkbox" id="chk-ns" checked /> Noise Suppression
+          </label>
+          <label class="check-inline">
+            <input type="checkbox" id="chk-agc" checked /> Auto Gain (AGC)
+          </label>
+        </div>
+
+        <!-- Nur im MOCK_HARDWARE=true Modus sichtbar -->
+        <div class="mock-tools hidden" id="mock-tools">
+          <span>Mock-Testwerkzeug:</span>
+          <button type="button" class="btn btn-sm" id="btn-mock-cos">Test-Signal (COS / 1 kHz) ein</button>
+        </div>
+
+        <audio id="rx-audio" autoplay playsinline></audio>
+      </article>
+    </section>
+
+    <!-- ==================== RECHTE SPALTE: KANAELE / RELAIS ==================== -->
+    <section class="col-channels">
+      <article class="card channels-card">
+        <div class="card-header-row">
+          <h2 class="card-title">Relais- &amp; Kanalliste</h2>
+          <div class="channel-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-ch-add">+ Neuer Kanal</button>
+            <button type="button" class="btn btn-sm" id="btn-ch-import">Import</button>
+            <button type="button" class="btn btn-sm" id="btn-ch-exp-json">JSON</button>
+            <button type="button" class="btn btn-sm" id="btn-ch-exp-csv">CHIRP CSV</button>
+          </div>
+        </div>
+
+        <div class="channel-filters">
+          <input
+            type="search"
+            id="ch-search"
+            class="input"
+            placeholder="Suchen (Name, Gruppe, Notiz)…"
+            aria-label="Kanäle suchen"
+          />
+          <div class="filter-pills">
+            <button type="button" class="pill active" data-band="">Alle</button>
+            <button type="button" class="pill" data-band="2m">2m</button>
+            <button type="button" class="pill" data-band="70cm">70cm</button>
+            <button type="button" class="pill" id="btn-filter-fav">★ Favoriten</button>
+          </div>
+          <select id="ch-group-filter" class="select select-sm" aria-label="Nach Gruppe filtern">
+            <option value="">Alle Gruppen</option>
+          </select>
+        </div>
+
+        <div class="channel-list" id="channel-list">
+          <div class="empty-state">Noch keine Kanäle gespeichert. Lege mit „+ Neuer Kanal“ oder „Import“ deine Relais an.</div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <!-- ==================== MODAL: KANAL ANLEGEN / BEARBEITEN ==================== -->
+  <dialog class="modal" id="modal-channel">
+    <form method="dialog" class="modal-form" id="form-channel">
+      <div class="modal-header">
+        <h3 id="modal-ch-title">Neuer Kanal</h3>
+        <button type="button" class="btn btn-icon" data-close-modal="modal-channel" aria-label="Schließen">✕</button>
+      </div>
+      <input type="hidden" id="ch-id" />
+
+      <div class="form-grid">
+        <label class="field">
+          <span>Name *</span>
+          <input type="text" id="ch-name" class="input" required maxlength="64" placeholder="z. B. DB0XYZ 70cm" />
+        </label>
+        <label class="field">
+          <span>Gruppe</span>
+          <input type="text" id="ch-group" class="input" maxlength="64" placeholder="Relais Lokal" value="Allgemein" />
+        </label>
+        <label class="field">
+          <span>RX-Frequenz (MHz) *</span>
+          <input type="text" inputmode="decimal" id="ch-rx-mhz" class="input mono" required placeholder="438.825" />
+        </label>
+        <label class="field">
+          <span>Duplex (v1)</span>
+          <select id="ch-duplex" class="select">
+            <option value="simplex">Simplex (0)</option>
+            <option value="-">Negativ (-)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Ablage (MHz)</span>
+          <input type="text" inputmode="decimal" id="ch-offset-mhz" class="input mono" placeholder="7.600" value="0" />
+        </label>
+        <label class="field">
+          <span>Bandbreite</span>
+          <select id="ch-bw" class="select">
+            <option value="12500">12.5 kHz (NFM)</option>
+            <option value="20000">20 kHz</option>
+            <option value="25000">25 kHz (FM)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Leistung</span>
+          <select id="ch-power" class="select">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>TX-Ton</span>
+          <div class="inline-pair">
+            <select id="ch-tx-mode" class="select">
+              <option value="off">Aus</option>
+              <option value="ctcss">CTCSS</option>
+              <option value="dcs">DCS</option>
+            </select>
+            <select id="ch-tx-ctcss" class="select hidden"></select>
+            <input type="text" id="ch-tx-dcs" class="input mono hidden" placeholder="023" maxlength="3" />
+          </div>
+        </label>
+        <label class="field">
+          <span>RX-Ton</span>
+          <div class="inline-pair">
+            <select id="ch-rx-mode" class="select">
+              <option value="off">Aus</option>
+              <option value="ctcss">CTCSS</option>
+              <option value="dcs">DCS</option>
+            </select>
+            <select id="ch-rx-ctcss" class="select hidden"></select>
+            <input type="text" id="ch-rx-dcs" class="input mono hidden" placeholder="023" maxlength="3" />
+          </div>
+        </label>
+        <label class="field field-full">
+          <span>Notizen</span>
+          <input type="text" id="ch-notes" class="input" maxlength="500" placeholder="z. B. Echolink, Standort, Öffnungston" />
+        </label>
+        <label class="check-inline field-full">
+          <input type="checkbox" id="ch-favorite" /> Als Favorit markieren
+        </label>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-channel">Abbrechen</button>
+        <button type="submit" class="btn btn-primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== MODAL: IMPORT (JSON / CHIRP CSV) ==================== -->
+  <dialog class="modal" id="modal-import">
+    <form method="dialog" class="modal-form" id="form-import">
+      <div class="modal-header">
+        <h3>Kanäle importieren</h3>
+        <button type="button" class="btn btn-icon" data-close-modal="modal-import" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="form-grid">
+        <label class="field">
+          <span>Format</span>
+          <select id="import-format" class="select">
+            <option value="json">JSON (RT95 Remote)</option>
+            <option value="chirp_csv">CHIRP CSV</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Datei laden (optional)</span>
+          <input type="file" id="import-file" class="input" accept=".json,.csv,text/csv,application/json" />
+        </label>
+        <label class="field field-full">
+          <span>Inhalt (JSON-Array oder CHIRP-CSV)</span>
+          <textarea id="import-text" class="textarea mono" rows="7" placeholder="Datei wählen oder Text hier einfügen…"></textarea>
+        </label>
+        <label class="check-inline field-full">
+          <input type="checkbox" id="import-replace" /> Bestehende Kanalliste vor Import ersetzen
+        </label>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-import">Abbrechen</button>
+        <button type="submit" class="btn btn-primary">Import starten</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== MODAL: AUTH TOKEN ==================== -->
+  <dialog class="modal" id="modal-auth">
+    <form method="dialog" class="modal-form" id="form-auth">
+      <div class="modal-header">
+        <h3>Zugriffstoken (AUTH_TOKEN)</h3>
+        <button type="button" class="btn btn-icon" data-close-modal="modal-auth" aria-label="Schließen">✕</button>
+      </div>
+      <label class="field">
+        <span>Token für Server-Authentifizierung</span>
+        <input type="password" id="auth-token-input" class="input mono" placeholder="Leer lassen falls deaktiviert" />
+      </label>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-modal="modal-auth">Abbrechen</button>
+        <button type="submit" class="btn btn-primary">Übernehmen &amp; Verbinden</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

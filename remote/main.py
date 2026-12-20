@@ -6,9 +6,12 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from remote import __version__
 from remote.api.rest import router as rest_router
@@ -123,6 +126,22 @@ def create_app(
     app.include_router(rest_router)
     app.include_router(webrtc_router)
     app.include_router(ws_router)
+
+    web_dir = Path(__file__).resolve().parent / "web"
+    if web_dir.is_dir():
+        css_dir = web_dir / "css"
+        js_dir = web_dir / "js"
+        if css_dir.is_dir():
+            app.mount("/css", StaticFiles(directory=str(css_dir)), name="web-css")
+        if js_dir.is_dir():
+            app.mount("/js", StaticFiles(directory=str(js_dir)), name="web-js")
+
+        index_file = web_dir / "index.html"
+
+        @app.get("/", include_in_schema=False)
+        def serve_index() -> FileResponse:
+            return FileResponse(index_file, media_type="text/html; charset=utf-8")
+
     return app
 
 

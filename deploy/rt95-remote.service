@@ -1,0 +1,26 @@
+[Unit]
+Description=RT95 / AT-778UV Remote Transceiver Control & WebRTC Audio Server
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+SupplementaryGroups=dialout audio gpio
+WorkingDirectory=/opt/rt95-remote
+EnvironmentFile=/opt/rt95-remote/.env
+ExecStart=/opt/rt95-remote/.venv/bin/rt95-remote
+
+# Sauberes SIGTERM-Handling fuer sofortige PTT-Abschaltung ueber Watchdog & Signal-Handler
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=3
+
+# Basis-Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

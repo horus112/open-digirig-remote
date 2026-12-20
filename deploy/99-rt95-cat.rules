@@ -1,0 +1,21 @@
+# =============================================================================
+# udev-Vorlage fuer das USB-Programmierkabel des Retevis RT95 / AnyTone AT-778UV
+# Kopieren nach: /etc/udev/rules.d/99-rt95-cat.rules
+# Danach laden:  sudo udevadm control --reload-rules && sudo udevadm trigger
+#
+# Aktiviere (Kommentarzeichen '#' entfernen) nur die Zeile passend zu deinem
+# USB-Seriell-Chipsatz (pruefen via `lsusb`). Bei mehreren gleichen Adaptern
+# zusaetzlich ATTRS{serial}=="..." ergaenzen.
+# =============================================================================
+
+# WCH CH340 / CH341 (haeufig bei Retevis / AnyTone Programmierkabeln)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="rt95-cat", GROUP="dialout", MODE="0660"
+
+# FTDI FT232R
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="rt95-cat", GROUP="dialout", MODE="0660"
+
+# Silicon Labs CP2102 / CP210x
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="rt95-cat", GROUP="dialout", MODE="0660"
+
+# Prolific PL2303
+# SUBSYSTEM=="tty", ATTRS{idVendor}=="067b", ATTRS{idProduct}=="2303", SYMLINK+="rt95-cat", GROUP="dialout", MODE="0660"
