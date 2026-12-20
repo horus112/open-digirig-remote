@@ -10,6 +10,8 @@ Die bestehende Protokollbibliothek (`console/at778/radio.py`), das Forschungs-Ha
 
 ### 1.1 1-Kabel-RJ45-Interface am Raspberry Pi
 
+> **Detaillierte Hardware-Dokumentation:** Vollständiger Schaltplan, kreuzungsfreies 5×7-cm-Lochrasterlayout, Stückliste (BOM) und Inbetriebnahme-Checkliste befinden sich in [`docs/HARDWARE.md`](HARDWARE.md).
+
 ```mermaid
 flowchart LR
     subgraph RPi["Raspberry Pi"]

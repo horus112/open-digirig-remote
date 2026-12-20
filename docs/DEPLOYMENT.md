@@ -2,6 +2,8 @@
 
 Diese Anleitung beschreibt die Einrichtung auf einem **Raspberry Pi** (Raspberry Pi OS Bookworm / Debian 12+, 64-Bit empfohlen) inklusive aller benötigten Systempakete für **WebRTC (`aiortc`/`av`)**, **USB-Audio (`sounddevice`/PortAudio)**, **GPIO (`gpiod`/`lgpio`)** sowie **HTTPS** für den Browser-Mikrofonzugriff (`getUserMedia`).
 
+> **Voraussetzung (Hardware):** Schaltplan, Lochraster-Bestückungsplan, RJ45-/GPIO-Belegung und Stückliste für das 1-Kabel-RJ45-Interface sind in [`docs/HARDWARE.md`](HARDWARE.md) dokumentiert. Die Software-Architektur findet sich in [`docs/ARCHITECTURE.md`](ARCHITECTURE.md).
+
 ---
 
 ## 1. Systempakete auf Debian / Raspberry Pi OS

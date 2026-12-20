@@ -102,6 +102,16 @@ If you only want to use the radio, go to [`console/`](console/) and
 | 6 | [`docs/06-limits-and-the-race.md`](docs/06-limits-and-the-race.md) | what is not exposed, and the memory-mode race |
 |   | [`docs/instruction-set.md`](docs/instruction-set.md) | reference: dispatcher, sub-commands, frame formats, addresses |
 
+### Raspberry Pi Remote-Steuerung & WebRTC-Audio
+
+Dieses Repository enthält zusätzlich eine vollständige Remote-Steuerung (`remote/`) mit FastAPI, WebSockets, PTT-Watchdog, bidirektionalem WebRTC-Audio und responsiver Web-UI:
+
+| Dokument | Inhalt |
+|---|---|
+| [`docs/HARDWARE.md`](docs/HARDWARE.md) | Schaltplan, kreuzungsfreies 5×7-cm-Lochrasterlayout, RJ45-/GPIO-Belegung, Stückliste (BOM) & Inbetriebnahme |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Systemarchitektur, HAL & Mock-Modus, REST-/WebSocket-Spezifikation, PTT-Watchdog & WebRTC-Pipeline |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Raspberry-Pi-OS-Pakete, `udev`/ALSA-Einrichtung & HTTPS-Setup (Caddy/Nginx/Tailscale) für Browser-Mikrofon |
+
 ## In this repo
 
 - [`harness/`](harness/): the probe used to drive and observe the bus.
