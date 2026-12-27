@@ -28,6 +28,18 @@ Operate almost any amateur radio transceiver from a desktop or smartphone browse
 
 ---
 
+## Screenshots
+
+| Desktop — Icom IC-7300 (CI-V HF Panadapter, Waterfall & CAT) | Mobile — Responsive Layout & Virtual VFO Dial |
+| :---: | :---: |
+| ![Desktop UI with 475-bin HF Panadapter, Waterfall, ATU & RX Filter](media/screenshots/ic7300-desktop-waterfall.png) | ![Mobile UI with Virtual SVG VFO Dial, Band & Mode Selector](media/screenshots/mobile-vfo-dial.png) |
+
+| Device Profiles — 22 Categorized Presets & Hardware Self-Tests | Audio / Pegel — VU Meter, Persistent Gains & Real-Time DSP |
+| :---: | :---: |
+| ![Device Profiles modal with categorized presets and CAT/PTT self-tests](media/screenshots/device-profiles.png) | ![Audio calibration and real-time RX/TX DSP modal](media/screenshots/audio-dsp-calibration.png) |
+
+---
+
 ## Quick Start
 
 ### 1. Clone & Install
