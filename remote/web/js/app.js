@@ -261,6 +261,7 @@ waterfall = new AudioWaterfall({
   hfHoverEl: document.getElementById("wf-hf-hover"),
   hfOfflineEl: document.getElementById("wf-hf-offline"),
   hfSpanGroupEl: document.getElementById("wf-hf-span-group"),
+  hfTapTuneBtn: document.getElementById("btn-wf-tap-tune"),
   hfRefSlider: document.getElementById("slider-hf-ref"),
   hfRefValEl: document.getElementById("val-hf-ref"),
   onConnectAudio: () => document.getElementById("btn-audio-toggle")?.click(),

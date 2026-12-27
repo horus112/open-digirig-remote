@@ -15,6 +15,8 @@ const AF_MAX_FREQ_HZ = 3500;
 const AF_FFT_SIZE = 2048;
 const AF_FRAME_INTERVAL_MS = 40; // ~25 FPS
 const STORAGE_KEY_ENABLED = "rt95_waterfall_enabled";
+const STORAGE_KEY_TAP_TUNE = "rt95_wf_tap_to_tune";
+const TAP_TUNE_MAX_DRAG_PX = 8;
 
 /** Precompute 256-entry RGB transceiver waterfall palette. */
 function buildColormap() {
@@ -131,6 +133,7 @@ export class AudioWaterfall {
     hfHoverEl,
     hfOfflineEl,
     hfSpanGroupEl,
+    hfTapTuneBtn,
     hfRefSlider,
     hfRefValEl,
     // Callbacks
@@ -171,6 +174,7 @@ export class AudioWaterfall {
     this._hfHoverEl = hfHoverEl;
     this._hfOfflineEl = hfOfflineEl;
     this._hfSpanGroupEl = hfSpanGroupEl;
+    this._hfTapTuneBtn = hfTapTuneBtn;
     this._hfRefSlider = hfRefSlider;
     this._hfRefValEl = hfRefValEl;
 
@@ -208,20 +212,25 @@ export class AudioWaterfall {
     this._passbandHz = 0;
     this._mode = "FM";
 
-    // Restore persisted collapse state
+    // Restore persisted collapse state (default enabled) and Tap-to-Tune state (default OFF)
     let savedEnabled = true;
+    let savedTapTune = false;
     try {
       const raw = localStorage.getItem(STORAGE_KEY_ENABLED);
       if (raw === "0" || raw === "false") savedEnabled = false;
+      const rawTap = localStorage.getItem(STORAGE_KEY_TAP_TUNE);
+      if (rawTap === "1" || rawTap === "true") savedTapTune = true;
     } catch {
       // Ignore storage restrictions.
     }
     this._enabled = savedEnabled;
+    this._tapToTuneEnabled = savedTapTune;
 
     this._bindEvents();
     this._clearAfCanvas();
     this._clearHfCanvases();
     this._syncViewUi();
+    this._syncTapToTuneUi();
     this._syncToggleUi();
     this._syncAfOverlayUi();
     this._renderAfPassbandOverlay();
@@ -261,6 +270,11 @@ export class AudioWaterfall {
       }
     }
 
+    // Explicit Tap-to-Tune opt-in toggle (default OFF to prevent accidental touch retuning while scrolling)
+    this._hfTapTuneBtn?.addEventListener("click", () => {
+      this.setTapToTuneEnabled(!this._tapToTuneEnabled);
+    });
+
     // HF Ref-Level slider (-20..+20 dB, debounced)
     this._hfRefSlider?.addEventListener("input", () => {
       this._draggingRef = true;
@@ -276,34 +290,102 @@ export class AudioWaterfall {
       }, 280);
     });
 
-    // Click-to-Tune & hover frequency readout on BOTH Panadapter and HF Waterfall canvases
+    // Guarded Tap-to-Tune (requires explicit opt-in + <= 8 px drag check to ignore scroll/swipe gestures)
     const bindHfPointer = (el) => {
       if (!el) return;
+      let activeTap = null;
+
       el.addEventListener("pointerdown", (e) => {
+        if (!this._tapToTuneEnabled) return;
         if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
-        const hz = this._freqAtPointerEvent(el, e);
-        if (hz === null) return;
-        e.preventDefault();
-        this._onClickTune?.(hz);
+        activeTap = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          cancelled: false,
+        };
       });
+
       el.addEventListener("pointermove", (e) => {
+        if (activeTap && activeTap.pointerId === e.pointerId) {
+          const dist = Math.hypot(e.clientX - activeTap.startX, e.clientY - activeTap.startY);
+          if (dist > TAP_TUNE_MAX_DRAG_PX) {
+            activeTap.cancelled = true;
+          }
+        }
         if (e.pointerType !== "mouse") return;
         const hz = this._freqAtPointerEvent(el, e);
         if (this._hfHoverEl) {
           if (hz !== null) {
-            this._hfHoverEl.textContent = `Cursor: ${(hz / 1_000_000).toFixed(4)} MHz`;
+            const prefix = this._tapToTuneEnabled ? "Tune" : "Cursor";
+            this._hfHoverEl.textContent = `${prefix}: ${(hz / 1_000_000).toFixed(4)} MHz`;
             this._hfHoverEl.classList.remove("hidden");
           } else {
             this._hfHoverEl.classList.add("hidden");
           }
         }
       });
+
+      el.addEventListener("pointerup", (e) => {
+        if (!activeTap || activeTap.pointerId !== e.pointerId) return;
+        const tap = activeTap;
+        activeTap = null;
+        if (!this._tapToTuneEnabled || tap.cancelled) return;
+        const dist = Math.hypot(e.clientX - tap.startX, e.clientY - tap.startY);
+        if (dist > TAP_TUNE_MAX_DRAG_PX) return;
+        const hz = this._freqAtPointerEvent(el, e);
+        if (hz === null) return;
+        this._onClickTune?.(hz);
+      });
+
+      el.addEventListener("pointercancel", () => {
+        activeTap = null;
+      });
+
       el.addEventListener("pointerleave", () => {
         this._hfHoverEl?.classList.add("hidden");
       });
     };
     bindHfPointer(this._panCanvas);
     bindHfPointer(this._hfWfCanvas);
+  }
+
+  get tapToTuneEnabled() {
+    return this._tapToTuneEnabled;
+  }
+
+  setTapToTuneEnabled(enabled) {
+    this._tapToTuneEnabled = Boolean(enabled);
+    try {
+      localStorage.setItem(STORAGE_KEY_TAP_TUNE, this._tapToTuneEnabled ? "1" : "0");
+    } catch {
+      // Ignore storage errors.
+    }
+    this._syncTapToTuneUi();
+  }
+
+  _syncTapToTuneUi() {
+    const armed = Boolean(this._tapToTuneEnabled);
+    if (this._hfTapTuneBtn) {
+      this._hfTapTuneBtn.classList.toggle("active", armed);
+      this._hfTapTuneBtn.setAttribute("aria-pressed", armed ? "true" : "false");
+      this._hfTapTuneBtn.title = armed
+        ? "Tap-to-Tune aktiv — Tippen/Klicken im Spektrum stimmt ab (Klick zum Sperren)"
+        : "Tap-to-Tune gesperrt (Scroll-Schutz) — Klicken zum Aktivieren";
+    }
+    const hint = armed
+      ? "Tap-to-Tune aktiv: Klicken / Tippen zum Abstimmen"
+      : "Tap-to-Tune gesperrt (oben über 🎯 Tap-to-Tune aktivieren)";
+    for (const c of [this._panCanvas, this._hfWfCanvas]) {
+      if (!c) continue;
+      c.classList.toggle("tap-tune-armed", armed);
+      c.title = hint;
+    }
+    if (this._titleEl && this._activeView === "hf" && this._rfSpectrumSupported) {
+      this._titleEl.textContent = armed
+        ? "HF-Panadapter & Wasserfall (Tap-to-Tune EIN)"
+        : "HF-Panadapter & Wasserfall";
+    }
   }
 
   _freqAtPointerEvent(canvasEl, event) {
@@ -354,7 +436,9 @@ export class AudioWaterfall {
 
     if (this._titleEl) {
       this._titleEl.textContent = isHf
-        ? "HF-Panadapter & Wasserfall (Click-to-Tune)"
+        ? this._tapToTuneEnabled
+          ? "HF-Panadapter & Wasserfall (Tap-to-Tune EIN)"
+          : "HF-Panadapter & Wasserfall"
         : "Audio-Wasserfall (0–3.5 kHz)";
     }
     if (this._hfOfflineEl) {

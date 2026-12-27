@@ -161,7 +161,7 @@
                 <span class="mono wf-gain-val" id="val-wf-gain">0 dB</span>
               </div>
 
-              <!-- HF Spectrum Scope Controls (Span + Ref-Level) -->
+              <!-- HF Spectrum Scope Controls (Span + Tap-to-Tune + Ref-Level) -->
               <div class="waterfall-tools-sub hidden" id="wf-hf-tools">
                 <div class="wf-span-group" id="wf-hf-span-group">
                   <button type="button" class="seg-btn" data-hf-span="25000">±25k</button>
@@ -169,6 +169,13 @@
                   <button type="button" class="seg-btn" data-hf-span="100000">±100k</button>
                   <button type="button" class="seg-btn" data-hf-span="250000">±250k</button>
                 </div>
+                <button
+                  type="button"
+                  class="seg-btn wf-tap-tune-btn"
+                  id="btn-wf-tap-tune"
+                  aria-pressed="false"
+                  title="Tap-to-Tune im Panadapter & Wasserfall aktivieren/deaktivieren"
+                >🎯 Tap-to-Tune</button>
                 <label class="wf-ref-wrap" title="Scope Reference Level (dB)">
                   <span>Ref</span>
                   <input
