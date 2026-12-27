@@ -1,155 +1,144 @@
-# Live control of the AnyTone AT-778UV / Retevis RT95 over the mic bus
+# Open DigiRig Remote
 
-You can tune an **AnyTone AT-778UV** from a PC or a Raspberry Pi over its
-microphone port, using an ordinary programming cable, the same one CHIRP uses. In
-normal operation, with no programming mode and no handshake, one short frame sets
-the frequency, offset, bandwidth, tones, squelch, volume or power. The radio does
-not reboot and the display does not change while you use it. It is useful for
-FM-satellite Doppler tracking and for headless or remote operation of a cheap
-mobile. The same radio is also sold as the **Retevis RT95**, **CRT Micron UV**,
-**Midland DBR2500** and **Yedro YC-M04VUS**.
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 
-Here's a seven-byte frame that sets one parameter, used here to set the frequency,
-acknowledged in about 130 ms:
+**Open DigiRig Remote** is a universal, open-source remote transceiver control and bidirectional WebRTC audio server for amateur radio operators. Designed to run on a **Raspberry Pi**, **Linux desktop**, or **Windows PC**, it turns almost any HF, VHF, or UHF transceiver—from Icom SDRs with native CI-V spectrum scope to Yaesu, Kenwood, Xiegu, Elecraft, QRP Labs, Retevis RT95/AT-778UV, and no-CAT handhelds—into a modern, responsive web-controlled station for desktop and mobile browsers (including iOS Safari & Android).
 
-```
-44 00 44 60 06 25 06   ->   06      tune to 446.00625 MHz
-```
-
-This works because the radio has an **undocumented command set** on pin 8 of the
-RJ45 socket, the line the hand mic and the programming cable already use. I wanted
-to see how far that port could drive the radio, and this repository is the journal
-of that research. I mapped it by reverse-engineering the LCD-processor firmware and
-built an operator console to prove it on a real radio. The published CHIRP driver
-uses five commands; the dispatcher has twenty-two. Ten of them cover frequency,
-offset, bandwidth, receive and transmit tone, tone squelch, squelch, volume, power
-and VOX.
-
-## What works today
-
-Over an ordinary programming cable you can read the radio's state and set its
-frequency, offset, bandwidth, tones, squelch, volume and power, live, in VFO mode.
-No extra hardware is needed; the open-drain wiring in `docs/02` only matters if you
-build your own interface.
-
-There is no finished CAT bridge yet, so nothing here drops straight into WSJT-X,
-Winlink or VARA. One is buildable from this, with the memory-mode caveat below, and
-it is something I may put together, probably reusing the Python library to save time.
-The bus carries no transmit audio and no PTT either; those stay on your existing
-interface, with PTT on the discrete pin 2.
-
-## What it does not do
-
-The caveat on that bridge is the memory-mode race. In memory mode the same
-frequency command overwrites the stored channel, and nothing on this bus can stop an
-operator switching between VFO and memory mode in the gap between a controller
-reading the mode and writing the value. I had a first go at a backend and set it
-aside, partly because the code was not up to standard, but mainly because I do not
-believe that race can ever be completely closed. It can be mitigated in practice, so
-long as you agree to keep hands off the radio while the software is driving it:
-leave it in VFO, and do not change mode on the front panel. The full reasoning is in
-[`docs/06-limits-and-the-race.md`](docs/06-limits-and-the-race.md).
-
-Other things are not on this bus at all: it has no PTT and no signal meter, and
-cannot address a memory slot directly. Eleven more dispatcher commands sit behind an
-undocumented factory-mode gate; what they are is in
-[`docs/05-the-gate.md`](docs/05-the-gate.md).
-
-## The proof of concept
-
-To drive the radio and prove this on real hardware, I wrote a small Python library
-for the bus in [`console/`](console/). `at778/radio.py` carries the transport, the
-frames and codecs, and the memory-mode guard, and it is the reusable part: the piece
-a bridge or a Hamlib-type service would build on. On top of it sits a
-thrown-together REST server and a web console (credit to Claude for producing quite a
-nice looking interface), shown below. Those are there to demonstrate control over the
-bus, not as production software.
-
-![The web console, tuned and reading live state back from an AT-778UV](media/clean-light.png)
-
-*The web console driving a radio over the mic bus. It polls read-only, marks a value
-as commanded until a poll reads it back, and refuses a frequency write unless the
-radio is in VFO.*
-
-## Is it safe?
-
-The console should not harm your radio. It polls read-only, its guard refuses a
-frequency write unless the radio is in VFO, and it only ever sends the live `D`
-command, keypress frames (the status poll, the A/B toggle and the programmable
-keys) and block reads. It never writes the codeplug or enters any special mode.
-
-The probe in [`harness/`](harness/) is for research and can harm the radio, so it
-keeps the dangerous actions behind explicit flags: `--allow-write` for codeplug
-writes, `--allow-program` for `PROGRAM` and `FALTORY`, and `--allow-align` for the
-calibration pushes. Before using it, read your calibration tables out and keep them,
-because they are specific to your radio and cannot be recovered. Never send the
-strings `FALTORY` (it enters a factory mode cleared only by pulling DC power) or
-`NEWEROM` (it reads as a codeplug erase).
-
-## Read in order
-
-If you only want to use the radio, go to [`console/`](console/) and
-[`docs/06-limits-and-the-race.md`](docs/06-limits-and-the-race.md). Documents 1 to
-5 are for rebuilding the protocol.
-
-| # | document | what |
-|---|---|---|
-| 1 | [`docs/01-overview.md`](docs/01-overview.md) | the radio, its two processors, why the LCD CPU owns the protocol |
-| 2 | [`docs/02-frame-structure.md`](docs/02-frame-structure.md) | the frames in both directions, and the status poll |
-| 3 | [`docs/03-control-surface.md`](docs/03-control-surface.md) | the command and its ten sub-commands, the whole exposed surface |
-| 4 | [`docs/04-methodology.md`](docs/04-methodology.md) | how the firmware was decompiled, and the test harness |
-| 5 | [`docs/05-the-gate.md`](docs/05-the-gate.md) | the factory-mode gate, the byte that checks it, and the map behind it |
-| 6 | [`docs/06-limits-and-the-race.md`](docs/06-limits-and-the-race.md) | what is not exposed, and the memory-mode race |
-|   | [`docs/instruction-set.md`](docs/instruction-set.md) | reference: dispatcher, sub-commands, frame formats, addresses |
-
-### Universelle Digi-Rig- & Remote-Steuerung (`remote/`)
-
-Dieses Repository wurde zu einer **universellen, plattformunabhängigen Digi-Rig- und Remote-Software** (`remote/`) ausgebaut (Raspberry Pi, Linux-Desktop & Windows) – für das **Retevis RT95 / AT-778UV** ebenso wie für beliebige Transceiver über **Hamlib (`rigctld`)**, **Digirig Mobile**, **AIOC / CM108**, **SignaLink USB / VOX** oder Handfunkgeräte ohne CAT:
-
-- **Modulare 4-Subsystem-HAL & Geräteprofile (SQLite):** Frei konfigurierbare Profile (`CAT`, `PTT`, `COS`, `Audio` inkl. Kanalwahl `mono`/`left`/`right`), 7 eingebaute Geräte-Presets, Hardware-Probe (`/api/hardware/probe`) sowie direkte Selbsttests (**CAT-Check** & sicherer **200-ms-PTT-Kurztest**).
-- **Sicherheitskritischer OS-PTT-Watchdog & Live-Profilwechsel:** Unabhängiger Monitor-Thread (`time.monotonic()`), Single-Owner-TX-Lock, Heartbeat, TOT, Not-Aus und hartes WebRTC-TX-Audio-Gate über atomare Proxys (`SwappablePttProxy`).
-- **Eingebauter `rigctld`-TCP-Proxy (`--rigctld-enable`):** Multi-Client-Hamlib-NET-Server (inkl. `+`-Extended-Response-Protokoll) für gleichzeitigen Betrieb von **WSJT-X, Direwolf, FLDIGI & Winlink/VARA** zusammen mit der Web-UI – ohne Port- oder PTT-Konflikte.
-- **Bidirektionales WebRTC-Audio, Echtzeit-DSP & Einpegel-Tool:** Opus 48 kHz, modulare RX-/TX-DSP-Kette (Bandpass, De-Clicker, Auto-Notch, Spektral-NR, 3-Band-EQ, AGC, Soft Gate, TX-Kompressor & Soft-Limiter), **2-s-Auto-Optimieren** mit Rückgängig, 60-FPS-VU-Meter + Mini-Oszilloskop, 5-s-Mic-Check und 10-s-TX-Sinus-Generator.
-- **Geräte-adaptives Web-UI (Desktop & Smartphone):** Virtuelles SVG-**VFO-Tuning-Rad**, dynamischer Mode-Umschalter aus `capabilities.modes`, kompakte **Audio+PTT**-Ansicht für Profile ohne CAT, Relais-/Kanaldatenbank (JSON & CHIRP-CSV) und optionales lokales HTTPS (`--https-self-signed`).
-
-| Dokument | Inhalt |
-|---|---|
-| [`docs/HARDWARE.md`](docs/HARDWARE.md) | RT95-Schaltplan, kreuzungsfreies 5×7-cm-Lochrasterlayout, RJ45-/GPIO-Belegung, Stückliste (BOM) & Inbetriebnahme |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Systemarchitektur, 4-Subsystem-HAL, Geräteprofile & Presets, PTT-Watchdog, `rigctld`-Proxy, DSP & WebRTC-Pipeline |
-| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Raspberry-Pi- & Desktop-Setup, PipeWire/WASAPI Audio-Sharing, `rigctld`-Proxy für WSJT-X/Direwolf, CM108/AIOC-`udev` & HTTPS |
-
-## In this repo
-
-- [`harness/`](harness/): the probe used to drive and observe the bus.
-- [`console/`](console/): a Python library for the mic bus, with a quick server and
-  web console on top to demonstrate it; its README has the details.
-- [`media/`](media/): diagrams and console screenshots.
-
-## Not included, deliberately
-
-The OEM firmware images are **not** published; I publish the findings, not the
-binaries. No part of this requires or distributes them.
-
-## Prior art and credits
-
-This research builds on other people's work, CHIRP above all. The full list of
-sources and prior art is in [`docs/credits.md`](docs/credits.md).
-
-## About this repo
-
-This repo captures and curates my research on the radio. The bench work is mine;
-the firmware was analysed with Claude Code ([`docs/04-methodology.md`](docs/04-methodology.md)),
-and much of the writing here was synthesised from my notes with the same tool, to
-give it structure.
-
-The work is ongoing. The protocol is understood, and a working proof of concept
-controls the radio over the mic bus. There is more to do: the eleven gated
-commands, direct control of the RF processor, and the open questions in
-[`docs/06-limits-and-the-race.md`](docs/06-limits-and-the-race.md).
+Repository: <https://github.com/horus112/open-digirig-remote>
 
 ---
 
-*Tested on an AT-778UV. The firmware addresses in this write-up are from the
-AT-778UV V1.14 LCD image. The RT95 and the other names in the family are the same
-Qixiang hardware and should take the same commands, but they run a different
-firmware build with different addresses, which was not verified here.*
+## Key Features
+
+### Modular 4-Subsystem HAL & Device Profiles
+- **Pluggable Hardware Abstraction Layer:** Independently configure **CAT**, **PTT**, **COS/Squelch**, and **Audio** per transceiver profile stored in SQLite (`device_profiles`), switchable live without restarting the server:
+  - **CAT Backends:** `icom_civ` (native Icom CI-V via `pyserial`), `hamlib` (`rigctld` TCP), `rt95_micbus` (Retevis RT95 / AnyTone AT-778UV mic bus), and `none` (audio + PTT only).
+  - **PTT Backends:** `cat`, `serial_rts`, `serial_dtr` (Digirig Mobile / USB-Serial), `cm108_hid` (AIOC / CM108 USB-HID GPIO), `rpi_gpio` (Raspberry Pi optocoupler), `vox` (SignaLink USB / audio-triggered VOX), and `mock`.
+  - **COS / Squelch Backends:** `cat_poll`, `audio_level` (software squelch with hysteresis), `serial_cts`, `rpi_gpio`, and `none`.
+  - **Audio Routing:** Persistent device selection by stable name, `mono` / `left` / `right` channel selection, configurable sample rate, and per-profile default gains & DSP mode.
+- **22 Built-In Presets in 6 Categories:** Ready-to-use templates grouped in the Web-UI (`<optgroup>`) with German/IARU Region 1 band limits, modes, Hamlib model IDs / CI-V addresses, and capability flags:
+  - **Icom (CI-V & Hamlib):** IC-7300 (Direct CI-V `0x94` & Hamlib `3073`), IC-705 (CI-V `0xA4`), IC-9700 (CI-V `0xA2`), IC-7100 (`3070`)
+  - **Yaesu:** FT-991A (`1035`), FT-710 (`1049`), FTDX10 (`1042`), FT-891 (`1036`), FT-817 / FT-818 (`1020`)
+  - **Xiegu:** G90 (`3088`), X6100 (`3087`)
+  - **Kenwood:** TS-590S / SG (`2037`), TS-890S (`2041`)
+  - **QRP / Digimodes:** QRP Labs QDX / QMX (`2014`), Elecraft KX2 / KX3 (`2029`)
+  - **Interfaces & VHF/UHF:** Retevis RT95 / AT-778UV, Digirig Mobile, Direct-USB Yaesu/Kenwood, SignaLink USB / VOX, AIOC / CM108, No-CAT Handheld
+- **Hardware Probe & Built-In Self-Tests:** Automatic discovery of serial ports (`/dev/serial/by-id/*`, `COM*`), audio devices, and drivers (`GET /api/hardware/probe`), plus one-click **CAT connection test** and safe **200 ms PTT pulse test** inside the profile modal.
+
+### Native Icom CI-V Driver & Live HF Panadapter (`0x27`)
+- **Direct CI-V Control (`icom_civ`):** Talks directly over `pyserial` (default `115200` baud, configurable CI-V address e.g. `0x94` for IC-7300, `0xA4` for IC-705, `0xA2` for IC-9700) with zero external `rigctld` required.
+- **475-Bin RF Panadapter & HF Waterfall:** Reassembles Icom `0x27 0x00` 11-segment spectrum scope packets into 475-bin frames throttled to 10–15 FPS over WebSocket (`spectrum.frame`), with live VFO cursor, scaled RX passband highlight, Span selector (`±25 kHz` to `±250 kHz`), and Ref-Level control (`-20` to `+20 dB`).
+- **Click-to-Tune (Mouse & Touch):** Click or tap anywhere on the RF panadapter or waterfall to jump directly to that frequency, snapped cleanly to the active VFO step size.
+- **Universal AF Audio Waterfall (0 % Server Load):** For all transceivers without RF spectrum scope (and selectable as an `AF-Audio` tab on Icom rigs), a browser-side `0–3.5 kHz` Web Audio API `AnalyserNode` waterfall renders live audio with RX passband markers and Auto-Gain.
+
+### HF / All-Mode CAT Control & Adaptive Web-UI
+- **Capability-Driven Interface:** Vanilla HTML/CSS/ES-Module frontend (no Node/npm build step) that adapts automatically to the active transceiver profile—showing full HF controls on all-mode rigs while keeping VHF/FM and no-CAT setups (`Audio + PTT` status card) clean and uncluttered.
+- **Virtual SVG VFO Tuning Dial & Dynamic Band Bar:** Haptic circular mouse/touch tuning knob (`10 Hz` to `25 kHz` steps) with CAT write throttling and band-limit clamping, plus auto-generated band buttons (`160m`–`4m`, `2m`, `70cm`, `23cm`) with automatic mode selection (`LSB` / `USB` / `FM`).
+- **ATU, RX-Filter & Extended CAT Controls:**
+  - **Antenna Tuner (ATU):** Toggle (`ATU ON/OFF`), watchdog-guarded `TUNE` trigger, and live color-coded **TX SWR** readout.
+  - **RX Passband Filter:** Mode-aware quick presets (`FIL1` / `FIL2` / `FIL3`) for SSB, DATA, CW, AM, and FM synced visually onto the waterfall.
+  - **Transceiver Controls:** Debounced RF-Power slider (`5–100 %`), `PRE`, `ATT`, `NB`, `NR`, VFO `A↔B`, `A=B`, `SPLIT`, plus repeater offset & CTCSS/DCS on FM rigs.
+- **Channel & Repeater Manager:** SQLite-backed searchable memory list with favorites, 1-click VFO tune, and JSON / CHIRP-CSV import & export.
+
+### Safety-Critical OS PTT Watchdog & Built-In `rigctld` Proxy
+- **Independent PTT Watchdog Thread (`time.monotonic()`):**
+  - Enforces single-owner TX locking, periodic client heartbeats (1000 ms interval / 2500 ms timeout), configurable hard Time-Out Timer (default 180 s), and automatic hardware PTT release on WebSocket disconnect, `atexit`, `SIGINT`/`SIGTERM`, or Emergency Stop (`NOT-AUS`).
+  - **Fail-Safe Profile Switching:** Switching device profiles forces PTT hard OFF, tears down the old hardware, and swaps backends atomically through permanent `SwappablePttProxy` / `SwappableAudioProxy` wrappers.
+- **Built-In `rigctld` TCP Proxy (`--rigctld-enable`):**
+  - Multi-client Hamlib NET `rigctld`-compatible TCP server (default `127.0.0.1:4532`, including `+` Extended Response Protocol) so **WSJT-X**, **Direwolf**, **FLDIGI**, **JS8Call**, and **Winlink/VARA** share CAT and PTT seamlessly alongside the Web-UI—all routed through the central PTT Watchdog with zero serial port conflicts.
+
+### Bidirectional WebRTC Audio, Real-Time DSP & Calibration Tool
+- **Low-Latency WebRTC Audio (`aiortc`):** Bidirectional 48 kHz Opus audio with a strict server-side **PTT Audio Gate** (TX audio is hard-muted whenever the watchdog is not `TX_ACTIVE`).
+- **Modular RX & TX DSP Chain (Pure NumPy):**
+  - **RX:** Bandpass/CTCSS high-pass filter, De-Clicker, Auto-Notch (ANF), Spectral Noise Reduction (with optional RNNoise fallback), 3-band speech EQ, RX AGC, and Soft Noise Gate.
+  - **TX:** 150 Hz high-pass, speech compressor, presence boost, and toggleable `-1 dBFS` Soft-Limiter.
+  - **A/B Bypass & Automatic Digimodes Bypass:** Instant DSP A/B comparison, persistent `Sprache` / `Digimodes` profiles (`audio_settings.json`), and guaranteed bit-exact DSP bypass in `Digimodes` mode.
+  - **2-Second Auto-Optimize:** Analyzes 2 seconds of pre-DSP RX audio (SNR, noise floor, spectral tilt, narrowband tones) and applies conservative RX-DSP + gain settings with 1-click Undo.
+- **Audio Calibration Modal:** 60 FPS RX VU meter with 1.5 s peak-hold, clickable CLIP indicator, live mini-oscilloscope, local 5-second browser **Mic-Check** (strictly zero-RF), and 10-second fail-safe TX sine calibration generator (`1000 Hz` / `1500 Hz`).
+
+---
+
+## Quick Start
+
+### 1. Installation
+
+```bash
+git clone https://github.com/horus112/open-digirig-remote.git
+cd open-digirig-remote
+
+python3 -m venv .venv
+# Linux / macOS:
+source .venv/bin/activate
+# Windows PowerShell:
+# .\.venv\Scripts\Activate.ps1
+
+# Core + WebRTC audio + development tools:
+pip install -e ".[audio,dev]"
+
+# On Raspberry Pi (adds gpiod / gpiozero / lgpio for GPIO PTT/COS):
+pip install -e ".[audio,pi]"
+```
+
+> For required Debian / Raspberry Pi OS system libraries (`portaudio19-dev`, `libopus-dev`, `libavformat-dev`, etc.) and PipeWire / WASAPI audio sharing, see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+### 2. Hardware-Free Test Mode (`--mock`)
+
+Test the full Web-UI, animated 475-bin Icom CI-V HF Panadapter & Click-to-Tune, DSP chain, WebRTC audio, and built-in `rigctld` proxy on any PC without connected radio hardware:
+
+```bash
+# Local HTTP (http://localhost:8080)
+python -m remote.main --mock --rigctld-enable
+
+# Local HTTPS with auto-generated self-signed SAN cert (required for mic access over LAN IP / iOS Safari)
+python -m remote.main --mock --https-self-signed --rigctld-enable --host 0.0.0.0 --port 8080
+```
+
+Then open `https://<your-lan-ip>:8080/` (or `http://localhost:8080/`), open **⚙️ Geräteprofile → + Neues Profil → Vorlage laden…**, and try **Icom IC-7300 (Direkt CI-V + HF-Wasserfall)** to see the live simulated HF spectrum and Click-to-Tune immediately.
+
+### 3. Production Operation (Real Hardware)
+
+1. Copy the example configuration and adjust settings (especially `AUTH_TOKEN` if reachable beyond localhost):
+   ```bash
+   cp .env.example .env
+   ```
+2. Set `MOCK_HARDWARE=false` in `.env` (or pass CLI flags) and start the server:
+   ```bash
+   python -m remote.main --https-self-signed --rigctld-enable --host 0.0.0.0 --port 8080
+   ```
+3. Open the Web-UI, go to **⚙️ Geräteprofile**, load your transceiver preset, select your detected serial port and USB audio devices from the hardware probe dropdowns, save, and activate the profile.
+4. Optional: Point **WSJT-X**, **Direwolf**, or **FLDIGI** at `Hamlib NET rigctl` on `127.0.0.1:4532` to run digimodes concurrently with the Web-UI.
+
+### 4. Running Tests & Linting
+
+```bash
+ruff check remote tests
+pytest -v
+```
+
+---
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture, 4-subsystem HAL, fail-safe proxies, PTT Watchdog, `rigctld` proxy, DSP & WebRTC pipeline |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Raspberry Pi & desktop setup, PipeWire/WASAPI audio sharing, `rigctld` integration, CM108/AIOC `udev` rules, systemd & HTTPS |
+| [`docs/HARDWARE.md`](docs/HARDWARE.md) | Galvanically isolated 1-cable RJ45 interface schematic, perfboard layout, BOM & commissioning guide for Retevis RT95 / AT-778UV |
+| [`deploy/`](deploy/) | Ready-to-use `systemd` service unit (`rt95-remote.service`) and `udev` rules (`99-rt95-cat.rules`) |
+
+---
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE) for the full text.
+
+---
+
+## Origin & Credits
+
+**Open DigiRig Remote** builds upon the original reverse-engineering research and live mic-bus protocol library for the **AnyTone AT-778UV / Retevis RT95** created by **muurk** (MIT-licensed original work). The original low-level protocol library, research harness, and firmware documentation remain preserved in:
+
+- [`console/`](console/) — original `at778` mic-bus Python library and proof-of-concept console
+- [`harness/`](harness/) — serial research probe
+- [`docs/01-overview.md`](docs/01-overview.md) through [`docs/06-limits-and-the-race.md`](docs/06-limits-and-the-race.md), [`docs/instruction-set.md`](docs/instruction-set.md), and [`docs/credits.md`](docs/credits.md)
