@@ -29,8 +29,18 @@ from remote.core.poller import RadioPoller
 from remote.core.service import TransceiverService
 from remote.core.tls import ensure_self_signed_cert, format_startup_urls
 from remote.core.watchdog import PttWatchdog
-from remote.hal.backends import SwappableAudioProxy, SwappablePttProxy
-from remote.hal.factory import HardwareBundle, create_hardware, create_hardware_for_profile
+from remote.hal.backends import (
+    NoneCatBackend,
+    NoneCosBackend,
+    SwappableAudioProxy,
+    SwappablePttProxy,
+    VoxPttBackend,
+)
+from remote.hal.factory import (
+    HardwareBundle,
+    create_hardware,
+    create_hardware_for_profile,
+)
 from remote.rigctld.server import RigctldServer
 from remote.storage.audio_settings import AudioSettingsStore
 from remote.storage.database import Database
@@ -121,23 +131,49 @@ def create_app(
         active_profile = profile_repo.ensure_default_profile(cfg)
         service.set_active_device_profile_cache(active_profile)
 
+        def _activate_safe_standby(reason: Exception) -> None:
+            logger.warning(
+                "Hardware startup failed (%s) — booting in safe standby (No-CAT / VOX). "
+                "Open Web-UI -> 'Geräteprofile' to select your serial port & audio device.",
+                reason,
+            )
+            standby_hw = HardwareBundle(
+                radio=NoneCatBackend(model_name=f"{active_profile.name} (Offline)"),
+                gpio=VoxPttBackend(),
+                audio=hw.audio,
+                mock_mode=False,
+                cos=NoneCosBackend(),
+                profile_id=active_profile.id,
+            )
+            standby_hw.setup()
+            ptt_proxy.swap(standby_hw.gpio)
+            audio_proxy.swap(standby_hw.audio)
+            service.hardware = standby_hw
+            app.state.hardware = standby_hw
+
         # If a non-default profile was persisted as active (and no test hardware was injected),
         # build its HAL stack directly while keeping CLI overrides intact.
-        if not custom_hardware_injected and not active_profile.is_default:
+        if not custom_hardware_injected:
             try:
-                profile_hw = create_hardware_for_profile(active_profile, cfg)
-                profile_hw.setup()
-                ptt_proxy.swap(profile_hw.gpio)
-                audio_proxy.swap(profile_hw.audio)
-                service.hardware = profile_hw
-                app.state.hardware = profile_hw
+                if not active_profile.is_default:
+                    profile_hw = create_hardware_for_profile(active_profile, cfg)
+                    profile_hw.setup()
+                    ptt_proxy.swap(profile_hw.gpio)
+                    audio_proxy.swap(profile_hw.audio)
+                    service.hardware = profile_hw
+                    app.state.hardware = profile_hw
+                else:
+                    service.hardware.setup()
             except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "Active profile '%s' failed to initialize at startup (%s) — falling back to default",
-                    active_profile.name,
-                    exc,
-                )
-                service.hardware.setup()
+                if not cfg.mock_hardware:
+                    _activate_safe_standby(exc)
+                else:
+                    logger.warning(
+                        "Active profile '%s' failed to initialize at startup (%s) — falling back to default",
+                        active_profile.name,
+                        exc,
+                    )
+                    service.hardware.setup()
         else:
             service.hardware.setup()
 

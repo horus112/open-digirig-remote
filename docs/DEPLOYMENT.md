@@ -262,3 +262,26 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
 Danach USB-Interface kurz ab- und wieder anstecken und im Web-UI unter **„⚙️ Geräteprofile → 🔴 PTT-Kurztest (200 ms)“** testen.
+
+---
+
+## 8. Direkte Icom CI-V Einrichtung (IC-7300 / IC-705 / IC-9700 mit HF-Panadapter)
+
+Mit dem nativen `icom_civ`-Treiber ist **kein externes `rigctld`** nötig – CAT, PTT, ATU, RX-Filter und das echte 475-Bin-HF-Spektrum (`0x27`) laufen über das einzelne USB-Kabel des Transceivers:
+
+1. **Transceiver-Menü (Beispiel IC-7300 unter `SET → Connectors → CI-V`):**
+   - `CI-V Baud Rate`: **`115200`** (für flüssigen 10–15-FPS-Wasserfall erforderlich)
+   - `CI-V Address`: Standard `94h` (`0x94` beim IC-7300, `0xA4` beim IC-705, `0xA2` beim IC-9700)
+   - `CI-V USB Port`: **`Unlink from [REMOTE]`**
+   - `CI-V USB Baud Rate`: **`115200`**
+   - `CI-V USB Echo Back`: `ON` (wird vom Treiber sauber herausgefiltert)
+   - `DATA MOD`: **`USB`** (und für Sprache `MOD Input` je nach Betrieb `USB` / `MIC,USB`)
+2. **Geräteprofil im Web-UI anlegen:**
+   - **⚙️ Geräteprofile → + Neues Profil → Vorlage laden… → Icom (CI-V & Hamlib) → Icom IC-7300 (Direkt CI-V + HF-Wasserfall)**.
+   - Unter **Serial-Port** den erkannten Port wählen (z. B. `COM5` unter Windows *Silicon Labs CP210x* bzw. `/dev/serial/by-id/usb-Silicon_Labs_CP2102...` unter Linux/Pi).
+   - Unter **Audio-Eingang / Audio-Ausgang** das `USB Audio CODEC`-Interface wählen, **Profil speichern** und **Aktivieren**.
+   - Mit **🔌 CAT testen** sofort Latenz, Frequenz & Mode prüfen.
+3. **Sicheres Startverhalten auf Windows / Desktop (Safe-Standby):**
+   - Ist beim Serverstart im Echtbetrieb (`MOCK_HARDWARE=false`) der gespeicherte Serial-Port noch nicht angeschlossen (Funkgerät aus) oder kein Raspberry-Pi-GPIO (`gpiod`) vorhanden, startet der Server automatisch im sicheren Standby (No-CAT / VOX), statt abzubrechen. Die Web-UI bleibt sofort erreichbar, sodass der Port direkt in **⚙️ Geräteprofile** ausgewählt werden kann.
+4. **Touchscreen-Schutz im HF-Wasserfall:**
+   - Im HF-Panadapter/Wasserfall ist **🎯 Tap-to-Tune** standardmäßig **deaktiviert** (plus 8-px-Scroll-Schutz bei aktivem Schalter), sodass beim Scrollen auf Smartphone/Tablet keine versehentlichen Frequenzsprünge passieren.

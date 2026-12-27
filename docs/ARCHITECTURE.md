@@ -395,20 +395,20 @@ Jede Phase endet mit einem lauffähigen, getesteten Meilenstein (vollständig lo
 
 ---
 
-## 8. Universelle Digi-Rig-Architektur (Ausbaustufe: Modulare HAL, Profile & `rigctld`-Proxy)
+## 8. Universelle Digi-Rig-Architektur (Ausbaustufe: Modulare HAL, CI-V-Spektrum, Profile & `rigctld`-Proxy)
 
 Über die 4 Basis-Phasen hinaus wurde das System zu einer vollständig hardware-agnostischen Digi-Rig-Plattform erweitert (Raspberry Pi, Linux-Desktop, Windows):
 
-### 8.1 Modulare 4-Subsystem-HAL (`remote/hal/backends.py`, `factory.py`, `probe.py`)
+### 8.1 Modulare 4-Subsystem-HAL (`remote/hal/backends.py`, `icom_civ.py`, `factory.py`, `probe.py`)
 
 | Subsystem | Abstrakte Basis | Implementierte Treiber | Hinweise |
 | :--- | :--- | :--- | :--- |
-| **CAT** | `CatBackend` | `rt95_micbus`, `hamlib` (`rigctld` TCP), `none` | `rt95_micbus` nutzt weiterhin `console/at778/radio.py` + `SerialWorker`; `none` ermöglicht reinen Audio+PTT-Betrieb ohne CAT |
+| **CAT** | `CatBackend` | `icom_civ` (nativer Icom CI-V via `pyserial`), `hamlib` (`rigctld` TCP), `rt95_micbus`, `none` | `icom_civ` (115200 Bd, CI-V `0x94`/`0xA4`/`0xA2`) parst `0x27 0x00` 11-Segment-Spektrum-Frames (475 Bins, 10–15 FPS) inkl. `MockIcomCivCatBackend`; `rt95_micbus` nutzt weiterhin `console/at778/radio.py` + `SerialWorker`; `none` ermöglicht reinen Audio+PTT-Betrieb ohne CAT |
 | **PTT** | `PttBackend` | `rpi_gpio`, `cat`, `serial_rts`, `serial_dtr`, `cm108_hid`, `vox`, `mock` | Alle Treiber starten & schließen fail-safe auf AUS; `vox` trackt den logischen PTT-Zustand für Watchdog & TX-Audio-Gate ohne Hardware-Pin |
 | **COS / Squelch** | `CosBackend` | `cat_poll`, `rpi_gpio`, `serial_cts`, `audio_level`, `none` | `audio_level` bietet Software-Squelch (RMS dBFS + 3 dB Hysterese) |
 | **Audio** | `AudioHAL` (`AudioReal`, `AudioMock`, `AudioOpenWebRx`) | Kanalwahl `mono`, `left`, `right`; stabile Namens-Auflösung vor Index | `AudioOpenWebRx` nutzt IMA-ADPCM + Catmull-Rom-Resampler + 200-ms-Jitter-Buffer & 20-ms-Pacer |
 
-### 8.2 Zentrale Fail-Safe-Proxys & Live-Profilwechsel
+### 8.2 Zentrale Fail-Safe-Proxys, Live-Profilwechsel & Safe-Standby-Start
 
 ```mermaid
 flowchart LR
@@ -421,35 +421,43 @@ flowchart LR
     PROXY_AUD --> ACTIVE_AUD["Aktives AudioHAL (AudioReal / Mock / OpenWebRx)"]
 ```
 
-- **Atomarer, ausfallsicherer Profilwechsel (`POST /api/profiles/{id}/activate`):**
+- **Atomarer, ausfallsicherer Profilwechsel (`POST /api/profiles/{id}/activate`) & Live-Update (`PUT /api/profiles/{id}`):**
   1. `calibration.stop(force=True)` + `watchdog.emergency_stop(reason="profile_switch")` → PTT sofort hart AUS.
-  2. RX-Capture stoppen, TX-Stille flushen und altes `HardwareBundle` sauber abbauen (`close()`).
+  2. Spektrum-Callback & RX-Capture stoppen, TX-Stille flushen und altes `HardwareBundle` sauber abbauen (`close()`).
   3. Neues Profil initialisieren (`create_hardware_for_profile` + `setup()`); bei Fehler automatischer Rollback auf das vorherige Profil (PTT bleibt sicher AUS).
   4. Atomarer Swap in `SwappablePttProxy` und `SwappableAudioProxy`, Übernahme der profilspezifischen Audio-/DSP-Defaults (`rx_gain_db`, `tx_gain_db`, `voice`/`digimodes`), WebSocket-Broadcast (`profile.activated` + `state.full`).
+  5. Änderungen am aktuell aktiven Profil über `PUT /api/profiles/{id}` werden sofort live in HAL & WebSocket synchronisiert (inkl. automatischem Hardware-Reload bei geänderten Treibern/Ports).
+- **Safe-Standby-Start (`remote/main.py`):** Schlägt im Echtbetrieb (`MOCK_HARDWARE=false`) beim Booten ein konfigurierter Serial-Port oder RPi-GPIO fehl (z. B. Funkgerät noch aus oder Windows-PC ohne `gpiod`), startet der Server sicher im Standby (`NoneCatBackend` + `VoxPttBackend`), damit die Web-UI jederzeit erreichbar bleibt und Ports direkt unter **⚙️ Geräteprofile** gewählt werden können.
 
-### 8.3 Geräteprofile, Presets, Hardware-Probe & Selbsttests
+### 8.3 Geräteprofile, 22 kategorisierte Presets, Hardware-Probe & Selbsttests
 
-- **SQLite (`device_profiles`, Schema v2 in `remote/storage/database.py` & `profiles.py`):** Persistente Profile inkl. `capabilities`-Block (`vfo_tune`, `band_limits`, `modes`, `s_meter`, `ctcss`, `power_control`, `up_down_gpio`, `offset`, `bandwidth`, `volume_control`, `squelch_control`, `dual_vfo`). Beim Erststart wird automatisch das Standard-Profil *„Retevis RT95 / AT-778UV (Standard)“* angelegt.
-- **7 eingebaute Geräte-Presets (`GET /api/profiles/presets`, `remote/storage/presets.py`):**
-  1. Retevis RT95 / AT-778UV (Mic-Bus)
-  2. Icom IC-7300 (USB / Hamlib)
-  3. Digirig Mobile (Universal)
-  4. AIOC / CM108 USB-Interface
-  5. Handfunkgerät ohne CAT (Audio + GPIO/Serial-PTT)
-  6. SignaLink USB / VOX-Interface (`ptt=vox`)
-  7. Direct-USB Transceiver – Yaesu / Kenwood (z. B. FT-991A / TS-590)
-- **Hardware-Probe (`GET /api/hardware/probe`):** Listet `/dev/serial/by-id/*` bzw. Windows `COM*`, Audio-In/Out-Geräte und verfügbare Treiber (meldet `rpi_gpio` auf Desktop-PCs sauber als nicht verfügbar).
+- **SQLite (`device_profiles`, Schema v2 in `remote/storage/database.py` & `profiles.py`):** Persistente Profile inkl. vollständigem `capabilities`-Block:
+  - Basis: `vfo_tune`, `band_limits`, `modes`, `s_meter`, `ctcss`, `power_control`, `up_down_gpio`, `offset`, `bandwidth`, `volume_control`, `squelch_control`, `dual_vfo`
+  - HF / Allmode & Spektrum: `atu`, `rx_filter`, `rf_power_slider`, `preamp_att`, `nb_nr`, `split`, `swr_meter`, `rf_spectrum` (alle Default `false` für RT95 & No-CAT-Profile).
+- **22 eingebaute Geräte-Presets in 6 Kategorien (`GET /api/profiles/presets`, `remote/storage/presets.py`):**
+  - **Icom (CI-V & Hamlib):** IC-7300 (Direkt CI-V `0x94` & Hamlib `3073`), IC-705 (CI-V `0xA4`), IC-9700 (CI-V `0xA2`), IC-7100 (`3070`)
+  - **Yaesu:** FT-991A (`1035`), FT-710 (`1049`), FTDX10 (`1042`), FT-891 (`1036`), FT-817 / FT-818 (`1020`)
+  - **Xiegu:** G90 (`3088`), X6100 (`3087`)
+  - **Kenwood:** TS-590S / SG (`2037`), TS-890S (`2041`)
+  - **QRP / Digimodes:** QRP Labs QDX / QMX (`2014`), Elecraft KX2 / KX3 (`2029`)
+  - **Interfaces & UKW:** Retevis RT95 / AT-778UV, Digirig Mobile, Direct-USB Yaesu/Kenwood, SignaLink USB / VOX, AIOC / CM108, Handfunkgerät ohne CAT
+- **Hardware-Probe (`GET /api/hardware/probe`):** Listet `/dev/serial/by-id/*` bzw. Windows `COM*`, Audio-In/Out-Geräte und verfügbare Treiber (inkl. `icom_civ`; meldet `rpi_gpio` auf Desktop-PCs sauber als nicht verfügbar).
 - **Sichere Selbsttests:** `POST /api/profiles/active/test/cat` (lesender Latenz-Check, `skipped` bei `cat=none`) und `POST /api/profiles/active/test/ptt` (Watchdog-gesteuerter Kurzimpuls `50..500 ms`, `409 Conflict` bei aktivem TX, `skipped` im `vox`-Modus).
 
 ### 8.4 Eingebauter `rigctld`-TCP-Proxy (`remote/rigctld/server.py`)
 
-- Asynchroner Multi-Client-TCP-Server (`--rigctld-enable`, Default `127.0.0.1:4532`), kompatibel mit Hamlib `NET rigctl` (WSJT-X, Direwolf, FLDIGI, Winlink/VARA) inkl. Extended-Response-Protokoll (`+`-Präfix).
+- Asynchroner Multi-Client-TCP-Server (`--rigctld-enable`, Default `127.0.0.1:4532`), kompatibel mit Hamlib `NET rigctl` (WSJT-X, Direwolf, FLDIGI, Winlink/VARA) inkl. Extended-Response-Protokoll (`+`-Präfix) – funktioniert transparent über alle aktiven CAT-Backends (`icom_civ`, `hamlib`, `rt95_micbus`, `none`).
 - Jede TCP-Verbindung erhält eine eigene Owner-ID (`rigctld:<ip>:<port>`). `T 1` / `T 0` laufen ausschließlich über den zentralen `PttWatchdog` (gegenseitiger TX-Lock mit Web-UI, Hintergrund-Heartbeat, TOT-Schutz, sofortige Zwangsabschaltung bei TCP-Abbruch oder Web-UI-Not-Aus).
 - Status-Abfrage über `GET /api/status` / `GET /api/v1/status` sowie Live-Events `rigctld.status` in der Web-UI.
 
-### 8.5 Audio-DSP, Auto-Optimieren & Geräte-adaptives Web-UI
+### 8.5 Audio-DSP, HF-Panadapter & Geräte-adaptives Web-UI
 
 - **RX- & TX-DSP (`remote/core/audio_dsp.py`, `audio_optimizer.py`):** Reine NumPy-Pipeline (dynamischer Sprach-Bandpass, De-Clicker, Auto-Notch, Spektral-NR/RNNoise-Fallback, 3-Band-EQ, RX-AGC, Soft Noise Gate; TX-HPF, Kompressor, Präsenz, `tanh` Soft-Limiter), verzögerungsfreier A/B-Bypass, automatischer Digimodes-Bypass sowie 2-s-**Auto-Optimieren** (`POST /api/audio/auto-optimize`) mit 1-Klick-Rückgängig.
+- **Dual-Mode Spektrum & Wasserfall (`remote/web/js/waterfall.js`):**
+  - **HF-Scope (`capabilities.rf_spectrum == true`):** Live 475-Bin-HF-Panadapter + Wasserfall aus `spectrum.frame` (Base64 `Uint8Array`), Span-Auswahl (`±25k`–`±250k`), Ref-Level (`-20..+20 dB`), VFO-Marker + maßstäbliche `passband_hz`-Filterbreite sowie expliziter **Opt-in `🎯 Tap-to-Tune`-Schalter** (Standard AUS, 8-px-Scroll-Schutz gegen versehentliches Verstimmen auf Touchscreens).
+  - **AF-Audio (alle Geräte / per Tab umschaltbar):** Browser-seitiger `0–3.5 kHz`-Audio-Wasserfall per Web Audio API `AnalyserNode` (0 % Server-Last) mit RX-Filtermarkierung & Auto-Gain.
 - **Adaptives Frontend (`remote/web/js/vfo_dial.js`, `profiles.js`, `calibration.js`, `app.js`):**
   - Virtuelles SVG-**VFO-Tuning-Rad** (Maus-/Touch-Drag mit `touch-action: none`, Mausrad, Schrittweiten `10 Hz..25 kHz`, Bandgrenzen-Clamping, `100 ms` Write-Throttling).
-  - Dynamischer Mode-Umschalter aus `capabilities.modes` (`radio.set_mode`), kompakte **Audio+PTT-Statuskarte** für Profile ohne CAT sowie grafisches **Audio / Pegel**-Modal (60-FPS-VU-Meter, Mini-Oszilloskop, 5-s-Mic-Check, 10-s-TX-Sinus-Generator).
+  - Dynamische **Bandwahl-Leiste** (`160m`–`4m`, `2m`/`70cm`/`23cm` mit automatischer Mode-Wahl `LSB`/`USB`/`FM`) und **Mode-Leiste** (`radio.set_mode`).
+  - **HF / CAT-Steuerleiste** (nur bei aktiven HF-Capabilities): **ATU** (`ATU: EIN/AUS`, Watchdog-geschütztes `⚡ TUNE`, farbcodiertes TX-`SWR`), mode-abhängige **RX-Filter-Presets** (`FIL1`/`FIL2`/`FIL3` via `radio.set_passband`), entprellter **RF-Power-Slider** (`5–100 %`), `PRE`/`ATT`, `NB`/`NR`, `A↔B`/`A=B`/`SPLIT`.
+  - Kompakte **Audio+PTT-Statuskarte** für Profile ohne CAT sowie grafisches **Audio / Pegel**-Modal (60-FPS-VU-Meter, Mini-Oszilloskop, 5-s-Mic-Check, 10-s-TX-Sinus-Generator).
