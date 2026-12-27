@@ -192,9 +192,9 @@ export class LayoutEditor {
       else if (act === "toggle-vis") this._toggleVisibility(id);
     });
 
-    // HTML5 Drag & Drop (only active while in Edit Mode)
+    // HTML5 Drag & Drop (only active while in Edit Mode and not floating out-of-flow)
     widgetEl.addEventListener("dragstart", (e) => {
-      if (!this._editMode) {
+      if (!this._editMode || widgetEl.classList.contains("vfo-floating")) {
         e.preventDefault();
         return;
       }
@@ -306,7 +306,8 @@ export class LayoutEditor {
     this._resetBtn?.classList.toggle("hidden", !this._editMode);
 
     for (const el of this._widgets.values()) {
-      el.setAttribute("draggable", this._editMode ? "true" : "false");
+      const canDrag = this._editMode && !el.classList.contains("vfo-floating");
+      el.setAttribute("draggable", canDrag ? "true" : "false");
     }
     if (!this._editMode) {
       this._clearDropIndicators();
@@ -341,7 +342,7 @@ export class LayoutEditor {
 
   _isCapabilityHidden(id) {
     const el = this._widgets.get(id);
-    return !el || el.classList.contains("hidden");
+    return !el || el.classList.contains("hidden") || el.classList.contains("vfo-floating");
   }
 
   _moveWidget(id, delta) {
@@ -466,7 +467,8 @@ export class LayoutEditor {
     for (const [id, el] of this._widgets.entries()) {
       const isUserHidden = hiddenSet.has(id);
       el.classList.toggle("layout-user-hidden", isUserHidden);
-      el.setAttribute("draggable", this._editMode ? "true" : "false");
+      const canDrag = this._editMode && !el.classList.contains("vfo-floating");
+      el.setAttribute("draggable", canDrag ? "true" : "false");
     }
 
     this._syncEditBarStates();
@@ -475,6 +477,11 @@ export class LayoutEditor {
   _syncEditBarStates() {
     const hiddenSet = new Set(this._state.hidden);
     const lists = this._isMobile ? [this._state.order] : [this._state.left, this._state.right];
+
+    for (const el of this._widgets.values()) {
+      const canDrag = this._editMode && !el.classList.contains("vfo-floating");
+      el.setAttribute("draggable", canDrag ? "true" : "false");
+    }
 
     for (const list of lists) {
       const activeIds = list.filter((id) => !this._isCapabilityHidden(id));

@@ -193,8 +193,11 @@ const deviceProfiles = new DeviceProfileManager({
   onActiveProfileChanged: (profile) => applyDeviceProfileCapabilities(profile),
 });
 
+let layoutEditor = null;
+
 const vfoDial = new VirtualVfoDial({
   containerEl: document.getElementById("vfo-dial-wrap"),
+  cardEl: document.getElementById("widget-vfo-dial"),
   wheelTargetEl: document.getElementById("freq-display-wrap"),
   isTuningAllowed: () =>
     Boolean(state.activeProfile?.capabilities?.vfo_tune) &&
@@ -211,6 +214,7 @@ const vfoDial = new VirtualVfoDial({
       renderRadio();
     });
   },
+  onFloatStateChange: () => layoutEditor?.refresh(),
 });
 
 calibration = new AudioCalibrationTool({
@@ -288,7 +292,7 @@ waterfall = new AudioWaterfall({
   },
 });
 
-const layoutEditor = new LayoutEditor({
+layoutEditor = new LayoutEditor({
   containerEl: document.getElementById("dashboard-layout"),
   leftColEl: document.getElementById("layout-col-left"),
   rightColEl: document.getElementById("layout-col-right"),
@@ -758,6 +762,7 @@ function applyDeviceProfileCapabilities(profile) {
   document.getElementById("freq-display-wrap")?.classList.toggle("hidden", !canVfo);
   document.getElementById("widget-vfo-dial")?.classList.toggle("hidden", !canVfo);
   document.getElementById("vfo-dial-wrap")?.classList.toggle("hidden", !canVfo);
+  vfoDial.syncVisibility();
   document.getElementById("freq-input-group")?.classList.toggle("hidden", !canVfo);
   document.getElementById("no-cat-banner")?.classList.toggle("hidden", canVfo);
   // Hide legacy hardcoded 2m/70cm quick-freq buttons when dynamic band-bar is active
