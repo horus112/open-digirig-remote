@@ -131,10 +131,15 @@ at778uv-rt95-mic-bus/
 │       ├── css/
 │       │   └── styles.css        # Mobile-First Design, Dark/Light Mode, Touch-PTT
 │       └── js/
-│           ├── app.js            # Initialisierung & UI-State-Binding
+│           ├── app.js            # Initialisierung, Capabilities & UI-State-Binding
 │           ├── ws-client.js      # WebSocket-Client mit Auto-Reconnect & PTT-Heartbeat
 │           ├── webrtc-client.js  # WebRTC Audio-Session, Mikrofon-Handling, Lautstärke
 │           ├── meter.js          # Live-RX-Pegelanzeige (Canvas/CSS) + COS-Indikator
+│           ├── vfo_dial.js       # Schwebendes, skalier-, minimier- & andockbares SVG-VFO-Rad
+│           ├── waterfall.js      # Dual-Mode HF-Panadapter/Wasserfall (Opt-in Tap-to-Tune) & AF-Wasserfall
+│           ├── layout_editor.js  # Dashboard-Layout-Bearbeitungsmodus (Desktop & Mobile)
+│           ├── calibration.js    # Audio/Pegel-Modal (VU-Meter, Oszilloskop, DSP, Mic-Check, Testton)
+│           ├── profiles.js       # Geräteprofile-Modal (22 Presets, Probe, CAT-/PTT-Tests)
 │           └── channels.js       # Relais-/Kanalverwaltung, Suche, Filter, Import/Export
 ├── tests/                        # Automatisierte Testsuite (läuft komplett mit MOCK_HARDWARE=true)
 │   ├── conftest.py
@@ -456,8 +461,9 @@ flowchart LR
 - **Dual-Mode Spektrum & Wasserfall (`remote/web/js/waterfall.js`):**
   - **HF-Scope (`capabilities.rf_spectrum == true`):** Live 475-Bin-HF-Panadapter + Wasserfall aus `spectrum.frame` (Base64 `Uint8Array`), Span-Auswahl (`±25k`–`±250k`), Ref-Level (`-20..+20 dB`), VFO-Marker + maßstäbliche `passband_hz`-Filterbreite sowie expliziter **Opt-in `🎯 Tap-to-Tune`-Schalter** (Standard AUS, 8-px-Scroll-Schutz gegen versehentliches Verstimmen auf Touchscreens).
   - **AF-Audio (alle Geräte / per Tab umschaltbar):** Browser-seitiger `0–3.5 kHz`-Audio-Wasserfall per Web Audio API `AnalyserNode` (0 % Server-Last) mit RX-Filtermarkierung & Auto-Gain.
-- **Adaptives Frontend (`remote/web/js/vfo_dial.js`, `profiles.js`, `calibration.js`, `app.js`):**
-  - Virtuelles SVG-**VFO-Tuning-Rad** (Maus-/Touch-Drag mit `touch-action: none`, Mausrad, Schrittweiten `10 Hz..25 kHz`, Bandgrenzen-Clamping, `100 ms` Write-Throttling).
+- **Adaptives Frontend (`remote/web/js/vfo_dial.js`, `layout_editor.js`, `profiles.js`, `calibration.js`, `app.js`):**
+  - **Schwebendes, größenverstellbares SVG-VFO-Tuning-Rad (`vfo_dial.js`):** Standardmäßig als halbtransparentes Overlay unten links (`position: fixed; left: 16px; bottom: 16px; z-index: 400`, Standard `220 px` Desktop / `180 px` Mobile) mit dynamischem Bottom-Padding am `<main>`-Container. Stufenweise (`−`/`+`, `140–360 px` in `20 px`-Schritten via `--vfo-dial-size`) und stufenlose (`⤢`-Eckgriff) Skalierung, Minimieren (`▾` → kompakte `🎛️ VFO`-Pill) sowie optionales Andocken ins Dashboard-Layout (`📌`). Maus-/Touch-Drag (`touch-action: none`, dynamisches `getBoundingClientRect()`), Mausrad, Schrittweiten `10 Hz..25 kHz`, Bandgrenzen-Clamping, `100 ms` Write-Throttling und getrennte `localStorage`-Persistenz (`odr_vfo_float_desktop_v1` / `odr_vfo_float_mobile_v1`).
+  - **Konfigurierbarer Layout-Bearbeitungsmodus (`layout_editor.js`):** Topbar-Toggle `✏️ Layout` (`✅ Fertig` + `↺ Standard`) zum freien Umsortieren (HTML5 Drag-and-Drop `⠿`, Touch-freundliche `▲`/`▼`-Buttons, Spaltenwechsel `⇄`) und Ein-/Ausblenden (`👁️`) aller Dashboard-Kacheln (`data-widget-id`). Getrennte Persistenz für Desktop und Mobile (`odr_layout_desktop_v1` / `odr_layout_mobile_v1`, Breakpoint `768 px`), automatisches Anhängen neuer Widgets und volle Kompatibilität mit schwebendem VFO-Rad sowie Profil-Capabilities.
   - Dynamische **Bandwahl-Leiste** (`160m`–`4m`, `2m`/`70cm`/`23cm` mit automatischer Mode-Wahl `LSB`/`USB`/`FM`) und **Mode-Leiste** (`radio.set_mode`).
   - **HF / CAT-Steuerleiste** (nur bei aktiven HF-Capabilities): **ATU** (`ATU: EIN/AUS`, Watchdog-geschütztes `⚡ TUNE`, farbcodiertes TX-`SWR`), mode-abhängige **RX-Filter-Presets** (`FIL1`/`FIL2`/`FIL3` via `radio.set_passband`), entprellter **RF-Power-Slider** (`5–100 %`), `PRE`/`ATT`, `NB`/`NR`, `A↔B`/`A=B`/`SPLIT`.
   - Kompakte **Audio+PTT-Statuskarte** für Profile ohne CAT sowie grafisches **Audio / Pegel**-Modal (60-FPS-VU-Meter, Mini-Oszilloskop, 5-s-Mic-Check, 10-s-TX-Sinus-Generator).

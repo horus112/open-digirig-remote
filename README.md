@@ -24,15 +24,31 @@ Operate almost any amateur radio transceiver from a desktop or smartphone browse
 * **Fail-Safe PTT Watchdog:** Dedicated OS-level monitor thread (`time.monotonic()`), single-owner TX lock, client heartbeat, configurable Time-Out Timer (TOT), emergency stop, and a hard WebRTC TX audio gate via atomic proxies (`SwappablePttProxy`).
 * **Built-In `rigctld` TCP Proxy (`--rigctld-enable`):** Multi-client Hamlib NET server (including extended `+` response protocol) so **WSJT-X, FLDIGI, Direwolf, and Winlink/VARA** share the radio seamlessly alongside the Web UI without port or PTT conflicts.
 * **WebRTC Audio & Real-Time DSP:** 48 kHz Opus bidirectional audio, modular RX/TX DSP chain (Bandpass, De-Clicker, Auto-Notch, Spectral NR, 3-Band EQ, AGC, Soft Gate, TX Compressor & Soft Limiter), 2-second Auto-Optimize with undo, 60-FPS VU meter + mini oscilloscope, 5 s mic check, and 10 s TX test tone generator.
-* **Device-Adaptive Web UI (Desktop & Mobile):** Virtual SVG VFO tuning dial, dynamic band & mode selectors, compact *Audio + PTT* view for non-CAT rigs, repeater/channel database (JSON & CHIRP CSV import), and optional local HTTPS (`--https-self-signed`).
+* **Device-Adaptive Web UI (Desktop & Mobile):**
+  * **Floating, Resizable SVG VFO Tuning Dial:** Translucent bottom-left overlay (`220 px` desktop / `180 px` mobile) with `−`/`+` step sizing (`140–360 px`), corner drag resize (`⤢`), one-tap minimize (`▾` → `🎛️ VFO` pill), optional dashboard docking (`📌`), mouse/touch rotation & scroll wheel, and separate Desktop/Mobile persistence.
+  * **Customizable Dashboard Layout (`✏️ Layout`):** Reorder widgets via drag-and-drop (`⠿`), mobile-friendly `▲`/`▼` buttons, or column swap (`⇄`), hide/show individual cards (`👁️`), and reset anytime (`↺ Standard`), persisted separately for desktop and mobile.
+  * Dynamic band & mode selectors, compact *Audio + PTT* view for non-CAT rigs, repeater/channel database (JSON & CHIRP CSV import), and optional local HTTPS (`--https-self-signed`).
+
+---
+
+## Feature Demos
+
+### Live 475-Bin HF Panadapter, Waterfall & Opt-In `🎯 Tap-to-Tune`
+![Live HF Panadapter, Waterfall and Opt-In Tap-to-Tune demo](media/gifs/hf-waterfall-tap-to-tune.gif)
+
+### Floating, Resizable, Minimizable & Dockable VFO Tuning Dial
+![Floating and resizable VFO Tuning Dial demo](media/gifs/vfo-floating-dial.gif)
+
+### Customizable Dashboard Layout Edit Mode (`✏️ Layout`)
+![Customizable dashboard layout edit mode demo](media/gifs/layout-edit-mode.gif)
 
 ---
 
 ## Screenshots
 
-| Desktop — Icom IC-7300 (CI-V HF Panadapter, Waterfall & CAT) | Mobile — Responsive Layout & Virtual VFO Dial |
+| Desktop — Icom IC-7300 (CI-V HF Scope, CAT & Floating VFO Dial) | Mobile — Responsive Layout & Floating VFO Dial |
 | :---: | :---: |
-| ![Desktop UI with 475-bin HF Panadapter, Waterfall, ATU & RX Filter](media/screenshots/ic7300-desktop-waterfall.png) | ![Mobile UI with Virtual SVG VFO Dial, Band & Mode Selector](media/screenshots/mobile-vfo-dial.png) |
+| ![Desktop UI with 475-bin HF Panadapter, Waterfall, ATU, RX Filter and Floating VFO Dial](media/screenshots/ic7300-desktop-waterfall.png) | ![Mobile UI with Floating Virtual SVG VFO Dial, Band & Mode Selector](media/screenshots/mobile-vfo-dial.png) |
 
 | Device Profiles — 22 Categorized Presets & Hardware Self-Tests | Audio / Pegel — VU Meter, Persistent Gains & Real-Time DSP |
 | :---: | :---: |
