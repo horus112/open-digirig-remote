@@ -5,6 +5,7 @@
 
 import { AudioCalibrationTool } from "./calibration.js";
 import { ChannelManager } from "./channels.js";
+import { LayoutEditor } from "./layout_editor.js";
 import { AudioLevelMeter } from "./meter.js";
 import { DeviceProfileManager } from "./profiles.js";
 import { VirtualVfoDial } from "./vfo_dial.js";
@@ -285,6 +286,15 @@ waterfall = new AudioWaterfall({
       showToast(err.message, "err")
     );
   },
+});
+
+const layoutEditor = new LayoutEditor({
+  containerEl: document.getElementById("dashboard-layout"),
+  leftColEl: document.getElementById("layout-col-left"),
+  rightColEl: document.getElementById("layout-col-right"),
+  editBtn: document.getElementById("btn-layout-edit"),
+  resetBtn: document.getElementById("btn-layout-reset"),
+  onToast: showToast,
 });
 
 // --- Message Handling & UI Rendering ---
@@ -746,6 +756,7 @@ function applyDeviceProfileCapabilities(profile) {
   document.getElementById("btn-slot-b")?.classList.toggle("hidden", !canDualVfo);
   document.getElementById("badge-mode")?.classList.toggle("hidden", !canVfo);
   document.getElementById("freq-display-wrap")?.classList.toggle("hidden", !canVfo);
+  document.getElementById("widget-vfo-dial")?.classList.toggle("hidden", !canVfo);
   document.getElementById("vfo-dial-wrap")?.classList.toggle("hidden", !canVfo);
   document.getElementById("freq-input-group")?.classList.toggle("hidden", !canVfo);
   document.getElementById("no-cat-banner")?.classList.toggle("hidden", canVfo);
@@ -780,6 +791,11 @@ function applyDeviceProfileCapabilities(profile) {
     "FM";
   renderModeButtons(modesList, activeMode);
   renderBandButtons(caps.band_limits || [], state.radio.frequency_hz, modesList);
+  const modeBarHidden = document.getElementById("mode-bar")?.classList.contains("hidden");
+  const bandBarHidden = document.getElementById("band-bar")?.classList.contains("hidden");
+  document
+    .getElementById("widget-band-mode")
+    ?.classList.toggle("hidden", Boolean(modeBarHidden && bandBarHidden));
   vfoDial.applyDefaultStepForMode(activeMode, { force: true });
 
   // Extended HF CAT section visibility
@@ -820,6 +836,7 @@ function applyDeviceProfileCapabilities(profile) {
 
   const anyRigControl = canVol || canSql || canPow || canBw || canOff || canCtcss;
   document.getElementById("controls-card")?.classList.toggle("hidden", !anyRigControl);
+  layoutEditor?.refresh();
 }
 
 function renderRadio() {

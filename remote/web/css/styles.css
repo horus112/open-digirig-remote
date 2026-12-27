@@ -2265,3 +2265,178 @@ input[type="range"] {
   justify-content: space-between;
   gap: 0.45rem;
 }
+
+/* --- Standalone Modular Widget Cards & Customizable Layout Edit Mode --- */
+.compact-card {
+  padding: 0.78rem 0.9rem;
+}
+
+.compact-card .vfo-dial-wrap {
+  margin: 0;
+}
+
+.compact-card .mode-bar:first-child,
+.compact-card .band-bar:first-child {
+  margin-top: 0;
+}
+
+.waterfall-card .waterfall-block {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.hf-cat-card .hf-cat-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.layout-col-empty-mobile {
+  display: none !important;
+}
+
+.widget-edit-bar {
+  display: none;
+}
+
+/* User-hidden widgets (independent of capability `.hidden`) */
+.widget-card.layout-user-hidden {
+  display: none !important;
+}
+
+/* Active Layout Edit Mode */
+.layout-edit-mode .widget-card {
+  position: relative;
+  border: 1.5px dashed rgba(56, 189, 248, 0.55);
+  transition: transform 0.14s ease, opacity 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.layout-edit-mode .widget-card.layout-user-hidden:not(.hidden) {
+  display: block !important;
+  opacity: 0.48;
+  filter: saturate(0.35);
+  border-color: var(--text-muted);
+}
+
+.layout-edit-mode .widget-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: -0.35rem -0.35rem 0.65rem -0.35rem;
+  padding: 0.36rem 0.55rem;
+  border-radius: var(--radius-sm);
+  background: rgba(56, 189, 248, 0.11);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  cursor: grab;
+  user-select: none;
+}
+
+[data-theme="light"] .layout-edit-mode .widget-edit-bar {
+  background: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.28);
+}
+
+.layout-edit-mode .widget-edit-bar:active {
+  cursor: grabbing;
+}
+
+.widget-edit-left {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-width: 0;
+}
+
+.widget-drag-handle {
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.widget-edit-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.widget-hidden-tag {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  color: var(--text-muted);
+}
+
+.widget-edit-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.widget-edit-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: 6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 0.35rem;
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.widget-edit-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.widget-edit-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.widget-edit-btn.is-hidden-state {
+  border-color: var(--warn-amber);
+  background: rgba(245, 158, 11, 0.16);
+}
+
+/* Drag-and-Drop visual feedback */
+.layout-edit-mode .widget-card.widget-dragging {
+  opacity: 0.4;
+  transform: scale(0.99);
+}
+
+.layout-edit-mode .widget-card.drag-over-before {
+  box-shadow: 0 -4px 0 0 var(--accent), var(--shadow);
+}
+
+.layout-edit-mode .widget-card.drag-over-after {
+  box-shadow: 0 4px 0 0 var(--accent), var(--shadow);
+}
+
+.layout-edit-mode .col-rig,
+.layout-edit-mode .col-channels {
+  min-height: 120px;
+}
+
+.layout-edit-mode .col-drop-target {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius);
+  background: rgba(56, 189, 248, 0.05);
+}

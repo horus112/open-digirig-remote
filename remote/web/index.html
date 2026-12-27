@@ -25,6 +25,8 @@
       <span class="badge badge-neutral" id="badge-audio">Audio: Aus</span>
       <span class="badge badge-neutral hidden" id="badge-rigctld" title="Eingebauter Hamlib rigctld-Server">rigctld: Aus</span>
       <button type="button" class="btn btn-sm" id="btn-open-calibration" title="Audio-Einpegel-Tool (RX VU-Meter, Oszilloskop &amp; TX-Testton)">🎚️ Audio / Pegel</button>
+      <button type="button" class="btn btn-sm" id="btn-layout-edit" aria-pressed="false" title="Reihenfolge und Sichtbarkeit der Kacheln anpassen">✏️ Layout</button>
+      <button type="button" class="btn btn-sm hidden" id="btn-layout-reset" title="Layout für dieses Gerät auf Standard zurücksetzen">↺ Standard</button>
       <button type="button" class="btn btn-icon" id="btn-auth" title="Auth-Token setzen" aria-label="Auth-Token">🔑</button>
       <button type="button" class="btn btn-icon" id="btn-theme" title="Hell/Dunkel umschalten" aria-label="Design umschalten">☀️</button>
     </div>
@@ -35,11 +37,11 @@
   </div>
   <div class="alert-banner alert-danger hidden" id="banner-forced-off"></div>
 
-  <main class="layout">
+  <main class="layout" id="dashboard-layout">
     <!-- ==================== LINKE SPALTE: TRANSCEIVER ==================== -->
-    <section class="col-rig">
-      <!-- Digitales VFO-Display, Mode-Umschalter, Tuning-Rad & S-Meter -->
-      <article class="card vfo-card">
+    <section class="col-rig" id="layout-col-left" data-layout-col="left">
+      <!-- Widget 1: Digitales VFO-Display, Direkteingabe & RX-Pegel -->
+      <article class="card vfo-card widget-card" id="widget-vfo-display" data-widget-id="vfo-display" data-widget-label="VFO-Display &amp; RX-Pegel" data-default-col="left">
         <div class="rig-profile-strip" id="rig-profile-strip">
           <strong class="rig-profile-name" id="rig-display-profile-name">Retevis RT95 / AT-778UV</strong>
           <div class="rig-driver-tags mono" id="rig-driver-tags">
@@ -65,18 +67,6 @@
           <span class="freq-unit">MHz</span>
         </div>
 
-        <!-- Dynamischer Mode-Umschalter (orientiert sich an capabilities.modes) -->
-        <div class="mode-bar hidden" id="mode-bar">
-          <span class="param-label">Mode</span>
-          <div class="mode-group" id="mode-group"></div>
-        </div>
-
-        <!-- Dynamische Bandwahl-Leiste (abgeleitet aus capabilities.band_limits) -->
-        <div class="band-bar hidden" id="band-bar">
-          <span class="param-label">Band</span>
-          <div class="band-group" id="band-group"></div>
-        </div>
-
         <!-- Kompakte Audio+PTT-Statuskarte (nur sichtbar bei cat=none / vfo_tune=false) -->
         <div class="audio-ptt-panel hidden" id="no-cat-banner">
           <div class="audio-ptt-header">
@@ -94,9 +84,6 @@
             <button type="button" class="btn btn-sm" id="btn-audioptt-open-profiles">⚙️ Geräteprofil wechseln</button>
           </div>
         </div>
-
-        <!-- Virtuelles VFO-Tuning-Rad (sichtbar wenn capabilities.vfo_tune == true) -->
-        <div class="vfo-dial-wrap" id="vfo-dial-wrap"></div>
 
         <form class="freq-form" id="freq-form">
           <div class="freq-input-group" id="freq-input-group">
@@ -129,9 +116,31 @@
             <span>-90</span><span>-70</span><span>-50</span><span>-30</span><span>-15</span><span>0 dB</span>
           </div>
         </div>
+      </article>
 
-        <!-- Live Spektrum & Wasserfall (HF-Panadapter bei rf_spectrum=true, sonst AF-Audio 0–3.5 kHz) -->
-        <div class="waterfall-block" id="waterfall-section">
+      <!-- Widget 2: Band- & Mode-Steuerung -->
+      <article class="card compact-card widget-card" id="widget-band-mode" data-widget-id="band-mode" data-widget-label="Band &amp; Mode" data-default-col="left">
+        <!-- Dynamischer Mode-Umschalter (orientiert sich an capabilities.modes) -->
+        <div class="mode-bar hidden" id="mode-bar">
+          <span class="param-label">Mode</span>
+          <div class="mode-group" id="mode-group"></div>
+        </div>
+
+        <!-- Dynamische Bandwahl-Leiste (abgeleitet aus capabilities.band_limits) -->
+        <div class="band-bar hidden" id="band-bar">
+          <span class="param-label">Band</span>
+          <div class="band-group" id="band-group"></div>
+        </div>
+      </article>
+
+      <!-- Widget 3: Virtuelles VFO-Tuning-Rad -->
+      <article class="card compact-card widget-card" id="widget-vfo-dial" data-widget-id="vfo-dial" data-widget-label="VFO-Tuning-Rad" data-default-col="left">
+        <div class="vfo-dial-wrap" id="vfo-dial-wrap"></div>
+      </article>
+
+      <!-- Widget 4: Live Spektrum & Wasserfall (HF-Panadapter bei rf_spectrum=true, sonst AF-Audio 0–3.5 kHz) -->
+      <article class="card waterfall-card widget-card" id="waterfall-section" data-widget-id="waterfall" data-widget-label="Spektrum &amp; Wasserfall" data-default-col="left">
+        <div class="waterfall-block">
           <div class="waterfall-header">
             <div class="waterfall-title-wrap">
               <span class="waterfall-title" id="wf-section-title">Audio-Wasserfall (0–3.5 kHz)</span>
@@ -174,7 +183,7 @@
                   class="seg-btn wf-tap-tune-btn"
                   id="btn-wf-tap-tune"
                   aria-pressed="false"
-                  title="Tap-to-Tune im Panadapter & Wasserfall aktivieren/deaktivieren"
+                  title="Tap-to-Tune im Panadapter &amp; Wasserfall aktivieren/deaktivieren"
                 >🎯 Tap-to-Tune</button>
                 <label class="wf-ref-wrap" title="Scope Reference Level (dB)">
                   <span>Ref</span>
@@ -197,7 +206,7 @@
           </div>
 
           <div class="waterfall-body" id="waterfall-body">
-            <!-- HF Panadapter + 475-Bin HF Waterfall (Click-to-Tune) -->
+            <!-- HF Panadapter + 475-Bin HF Waterfall (Tap-to-Tune) -->
             <div class="wf-hf-view hidden" id="wf-hf-view">
               <div class="wf-hf-stack">
                 <canvas
@@ -205,7 +214,7 @@
                   class="wf-pan-canvas"
                   width="475"
                   height="92"
-                  title="Klicken / Tippen zum Abstimmen (Click-to-Tune)"
+                  title="Tap-to-Tune gesperrt (oben über 🎯 Tap-to-Tune aktivieren)"
                 ></canvas>
                 <div class="wf-hf-scale mono" id="wf-hf-scale" aria-hidden="true"></div>
                 <canvas
@@ -213,7 +222,7 @@
                   class="wf-hf-canvas"
                   width="475"
                   height="118"
-                  title="Klicken / Tippen zum Abstimmen (Click-to-Tune)"
+                  title="Tap-to-Tune gesperrt (oben über 🎯 Tap-to-Tune aktivieren)"
                 ></canvas>
                 <div class="wf-hover-pill mono hidden" id="wf-hf-hover"></div>
                 <div class="wf-offline-overlay" id="wf-hf-offline">
@@ -239,9 +248,11 @@
             </div>
           </div>
         </div>
+      </article>
 
-        <!-- ATU, RX-Filter & erweiterte HF-CAT-Steuerleiste (nur sichtbar bei passenden Capabilities) -->
-        <div class="hf-cat-section hidden" id="hf-cat-section">
+      <!-- Widget 5: ATU, RX-Filter & erweiterte HF-CAT-Steuerleiste (nur sichtbar bei passenden Capabilities) -->
+      <article class="card hf-cat-card widget-card hidden" id="hf-cat-section" data-widget-id="hf-controls" data-widget-label="ATU / RX-Filter &amp; HF-CAT" data-default-col="left">
+        <div class="hf-cat-section">
           <div class="hf-cat-header">
             <span class="param-label">HF / CAT-Steuerung</span>
             <span class="swr-badge mono hidden" id="ctrl-swr-badge" title="TX Stehwellenverhältnis (SWR)">SWR —</span>
@@ -293,8 +304,8 @@
         </div>
       </article>
 
-      <!-- Sicherheitskritische PTT-Steuerung -->
-      <article class="card ptt-card">
+      <!-- Widget 6: Sicherheitskritische PTT-Steuerung -->
+      <article class="card ptt-card widget-card" id="widget-ptt" data-widget-id="ptt" data-widget-label="PTT &amp; Watchdog" data-default-col="left">
         <div class="ptt-top-row">
           <div class="ptt-status-info">
             <span class="ptt-state-label" id="ptt-state-label">BEREIT (RX)</span>
@@ -339,8 +350,8 @@
         </div>
       </article>
 
-      <!-- HF-Parameter, Töne, Squelch & Volume -->
-      <article class="card controls-card" id="controls-card">
+      <!-- Widget 7: HF-Parameter, Töne, Squelch & Volume -->
+      <article class="card controls-card widget-card" id="controls-card" data-widget-id="rig-params" data-widget-label="Transceiver-Parameter" data-default-col="left">
         <h2 class="card-title">Transceiver-Parameter</h2>
 
         <!-- Volume & Squelch (entprellt zum EEPROM-Schutz) -->
@@ -444,8 +455,8 @@
         </div>
       </article>
 
-      <!-- Bidirektionales WebRTC-Audio -->
-      <article class="card audio-card">
+      <!-- Widget 8: Bidirektionales WebRTC-Audio -->
+      <article class="card audio-card widget-card" id="widget-audio" data-widget-id="audio-ptt" data-widget-label="WebRTC Audio (RX / TX)" data-default-col="left">
         <div class="card-header-row">
           <h2 class="card-title">WebRTC Audio (RX / TX)</h2>
           <div class="audio-btn-row">
@@ -489,14 +500,13 @@
           <span>Mock-Testwerkzeug:</span>
           <button type="button" class="btn btn-sm" id="btn-mock-cos">Test-Signal (COS / 1 kHz) ein</button>
         </div>
-
-        <audio id="rx-audio" autoplay playsinline></audio>
       </article>
     </section>
 
     <!-- ==================== RECHTE SPALTE: KANAELE / RELAIS ==================== -->
-    <section class="col-channels">
-      <article class="card channels-card">
+    <section class="col-channels" id="layout-col-right" data-layout-col="right">
+      <!-- Widget 9: Relais- & Kanalliste -->
+      <article class="card channels-card widget-card" id="widget-channels" data-widget-id="channels" data-widget-label="Relais- &amp; Kanalliste" data-default-col="right">
         <div class="card-header-row">
           <h2 class="card-title">Relais- &amp; Kanalliste</h2>
           <div class="channel-actions">
@@ -532,6 +542,8 @@
       </article>
     </section>
   </main>
+
+  <audio id="rx-audio" autoplay playsinline></audio>
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
