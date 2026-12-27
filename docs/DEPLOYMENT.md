@@ -1,6 +1,6 @@
-# Raspberry Pi Deployment & HTTPS-Setup (RT95 / AT-778UV Remote)
+# Deployment, Audio-Sharing, `rigctld` & HTTPS-Setup (Universal Digi-Rig / RT95 Remote)
 
-Diese Anleitung beschreibt die Einrichtung auf einem **Raspberry Pi** (Raspberry Pi OS Bookworm / Debian 12+, 64-Bit empfohlen) inklusive aller benötigten Systempakete für **WebRTC (`aiortc`/`av`)**, **USB-Audio (`sounddevice`/PortAudio)**, **GPIO (`gpiod`/`lgpio`)** sowie **HTTPS** für den Browser-Mikrofonzugriff (`getUserMedia`).
+Diese Anleitung beschreibt die Einrichtung auf einem **Raspberry Pi** (Raspberry Pi OS Bookworm / Debian 12+, 64-Bit empfohlen) sowie auf **Windows- und Linux-Desktops** inklusive **WebRTC (`aiortc`/`av`)**, **USB-Audio (`sounddevice`/PortAudio)**, **GPIO (`gpiod`/`lgpio`)**, **CM108/AIOC-HID**, **Audio-Sharing mit WSJT-X/Direwolf/FLDIGI**, eingebautem **`rigctld`-Proxy** und **HTTPS** für den Browser-Mikrofonzugriff (`getUserMedia`).
 
 > **Voraussetzung (Hardware):** Schaltplan, Lochraster-Bestückungsplan, RJ45-/GPIO-Belegung und Stückliste für das 1-Kabel-RJ45-Interface sind in [`docs/HARDWARE.md`](HARDWARE.md) dokumentiert. Die Software-Architektur findet sich in [`docs/ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -189,3 +189,76 @@ Danach ist die Web-UI unter `https://<pi-hostname>.<tailnet>.ts.net` mit gültig
 - Das WebRTC-Signaling läuft über HTTPS (`POST /api/v1/webrtc/offer`), die eigentlichen RTP-Audiodaten laufen über **UDP** (ephemere Ports).
 - Im lokalen LAN oder über WireGuard/Tailscale funktioniert direktes Host-ICE ohne STUN/TURN (`WEBRTC_ICE_SERVERS=` leer lassen).
 - Falls eine Host-Firewall (`ufw`) auf dem Pi aktiv ist, UDP-Traffic im LAN/VPN-Subnetz zulassen.
+
+> **Schnelles lokales HTTPS ohne Reverse-Proxy:** Alternativ zu Caddy/Nginx kann der Server direkt mit `--https-self-signed` gestartet werden. Dabei wird automatisch ein gecachtes selbstsigniertes SAN-Zertifikat (`data/certs/selfsigned.crt`) inkl. `localhost` und lokaler LAN-IP erzeugt.
+
+---
+
+## 6. Gleichzeitiger Betrieb mit Digimode-Programmen (WSJT-X, Direwolf, FLDIGI, Winlink)
+
+Damit Web-UI (WebRTC-Audio + Steuerung) und externe Digimode-Programme (z. B. WSJT-X, Direwolf, FLDIGI, VARA) **gleichzeitig ohne Port- und Soundkarten-Konflikte** laufen, greifen zwei Mechanismen zusammen:
+
+### 6.1 Eingebauter `rigctld`-TCP-Proxy (`--rigctld-enable`)
+
+Starte den Server mit aktiviertem `rigctld`-Proxy (standardmäßig sicher nur auf `127.0.0.1:4532` gebunden):
+
+```bash
+rt95-remote --rigctld-enable --rigctld-host 127.0.0.1 --rigctld-port 4532
+```
+
+- Für Zugriff von einem anderen Rechner im lokalen LAN/VPN optional `--rigctld-host 0.0.0.0` setzen (nur in vertrauenswürdigen Netzen/VPN verwenden!).
+- **Einstellung in WSJT-X / FLDIGI / Direwolf:**
+  - **Transceiver / Rig:** `Hamlib NET rigctl` (Modell-Nr. `2`)
+  - **Netzwerk-Server:** `127.0.0.1:4532` (bzw. Pi-IP:4532)
+  - **PTT-Methode:** `CAT` (läuft intern automatisch über unseren zentralen `PttWatchdog` auf das konfigurierte `PttBackend` – funktioniert auch bei Profilen mit `cat=none`, z. B. AIOC/CM108 oder SignaLink/VOX!).
+- **Sicherheit:** Web-UI und `rigctld`-Clients teilen sich denselben `PttWatchdog` (Single-Owner-TX-Lock, TOT, Not-Aus in der Web-UI bricht sofort auch `rigctld`-TX ab, TCP-Verbindungsabbruch wirft PTT unmittelbar ab).
+
+### 6.2 Audio-Sharing auf Raspberry Pi / Linux (PipeWire)
+
+Ein direkter ALSA-Zugriff (`hw:X,0`) sperrt die USB-Soundkarte exklusiv für einen einzelnen Prozess. Mit **PipeWire** (Standard unter Raspberry Pi OS Bookworm / Debian 12+ / Ubuntu) können `rt95-remote` und WSJT-X/Direwolf/FLDIGI gleichzeitig auf dasselbe USB-Audio-Interface zugreifen:
+
+```bash
+# Prüfen, ob PipeWire inkl. ALSA- & PulseAudio-Bridge läuft:
+sudo apt install -y pipewire pipewire-alsa pipewire-pulse wireplumber
+pactl info | grep "Server Name"
+```
+
+- Wähle sowohl im Geräteprofile-Modal (`Audio-Eingang` / `Audio-Ausgang`) als auch in WSJT-X/FLDIGI das PipeWire-/Default- bzw. Pulse-Gerät (nicht `hw:...`) und **48000 Hz** Abtastrate.
+- Aktiviere für Digimodes im Web-UI das Audio-Profil **„Digimodes“** (erzwingt 100 % linearen DSP-Bypass und deaktiviert den TX-Soft-Limiter).
+
+### 6.3 Audio-Sharing auf Windows (WASAPI Shared Mode)
+
+Unter Windows können mehrere Anwendungen gleichzeitig auf eine USB-Soundkarte (Digirig, SignaLink, IC-7300 USB Audio, CM108) zugreifen, wenn der **Exklusivmodus** deaktiviert ist:
+
+1. **Systemsteuerung → Sound** (`mmsys.cpl`) öffnen.
+2. Sowohl unter **Wiedergabe** (TX) als auch unter **Aufnahme** (RX) das Funkgeräte-Audio-Interface wählen → **Eigenschaften → Erweitert**:
+   - Haken bei **„Anwendungen haben alleinige Kontrolle über das Gerät“** entfernen.
+   - Standardformat auf **48000 Hz (16 Bit)** stellen (identisch für RX und TX).
+3. In Windows-Soundeinstellungen ggf. Audioverbesserungen / AGC für das Interface deaktivieren.
+
+---
+
+## 7. `udev`-Regel für CM108 / AIOC USB-HID PTT (`/dev/hidraw*` ohne Root-Rechte)
+
+Für den `cm108_hid`-PTT-Treiber (C-Media CM108/CM108AH/CM119 sowie **AIOC – All-in-One-Cable**) benötigt der Benutzer Lese-/Schreibrechte auf `/dev/hidraw*` sowie das Python-Paket `hidapi` (`pip install hidapi` + `sudo apt install -y libhidapi-hidraw0 libhidapi-dev`).
+
+Erstelle `/etc/udev/rules.d/99-cm108-aioc-hid.rules`:
+
+```udev
+# C-Media CM108 / CM108AH / CM119 USB Audio HID GPIO (AllStarLink / Digirig / CM108)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", ATTRS{idProduct}=="000c", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", ATTRS{idProduct}=="0012", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d8c", ATTRS{idProduct}=="013c", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+
+# AIOC (All-In-One-Cable, STM32 USB-Audio + CM108-kompatibles HID)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="7388", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+```
+
+Regeln aktivieren & Benutzer zur Gruppe `plugdev` hinzufügen:
+
+```bash
+sudo usermod -aG plugdev "$USER"
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+Danach USB-Interface kurz ab- und wieder anstecken und im Web-UI unter **„⚙️ Geräteprofile → 🔴 PTT-Kurztest (200 ms)“** testen.

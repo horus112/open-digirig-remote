@@ -7,7 +7,7 @@ name = "rt95-remote"
 version = "0.1.0"
 description = "Remote control and bidirectional WebRTC audio server for Retevis RT95 / AnyTone AT-778UV on Raspberry Pi"
 readme = "docs/ARCHITECTURE.md"
-license = "MIT"
+license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
 dependencies = [
     "pyserial>=3.5",

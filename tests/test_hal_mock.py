@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import struct
 import threading
 import time
 from types import SimpleNamespace
@@ -26,6 +27,12 @@ from remote.hal import (
     create_hardware,
 )
 from remote.hal._at778_compat import at778_radio as r
+from remote.hal.audio_openwebrx import (
+    AudioJitterBuffer,
+    AudioOpenWebRx,
+    ContinuousResampler,
+    ImaAdpcmDecoder,
+)
 from remote.hal.radio_real import PRIORITY_POLL, PRIORITY_WRITE
 
 # ---------------------------------------------------------------------------
@@ -492,3 +499,99 @@ def test_radio_real_wraps_at778_radio_and_enforces_v1_offset() -> None:
     assert ("set_offset", 600_000) in calls
     assert ("close", None) in calls
     assert real.health().connected is False
+
+
+# ---------------------------------------------------------------------------
+# OpenWebRX Jitter Buffer & Continuous Resampler Tests
+# ---------------------------------------------------------------------------
+
+
+def test_audio_jitter_buffer_prebuffer_underrun_recovery_and_max_cap() -> None:
+    jb = AudioJitterBuffer(
+        sample_rate=48000,
+        frame_ms=20,
+        prebuffer_ms=200,
+        rebuffer_ms=180,
+        max_buffer_ms=600,
+        trim_target_ms=220,
+        fade_ms=4,
+    )
+    tone = np.full(960, 12000, dtype="<i2")
+
+    # 1. Pre-buffering: below 200 ms (9600 samples) -> returns silence and stays buffering
+    for _ in range(9):  # 180 ms
+        jb.push(tone)
+    assert jb.is_buffering is True
+    assert compute_audio_level(jb.pop_frame()).rms_db == -96.0
+
+    # Push 10th frame (200 ms) -> leaves buffering and emits smooth fade-in frame
+    jb.push(tone)
+    first = np.frombuffer(jb.pop_frame(), dtype="<i2")
+    assert jb.is_buffering is False
+    assert first[0] == 0  # Fade-in starts cleanly at 0
+    assert first[-1] == 12000
+
+    # 2. Drain buffer until underrun -> fades out cleanly and enters re-buffering state
+    for _ in range(9):
+        jb.pop_frame()
+    underrun_frame = np.frombuffer(jb.pop_frame(), dtype="<i2")
+    assert jb.underruns == 1
+    assert jb.is_buffering is True
+    assert underrun_frame[-1] == 0  # Ends at clean silence
+
+    # Single 20 ms frame MUST NOT restart playback (prevents choppy stutter)
+    jb.push(tone)
+    assert jb.is_buffering is True
+    assert compute_audio_level(jb.pop_frame()).rms_db == -96.0
+
+    # Accumulating >= 180 ms (8 more frames -> 9 total) resumes smoothly
+    for _ in range(8):
+        jb.push(tone)
+    resumed = np.frombuffer(jb.pop_frame(), dtype="<i2")
+    assert jb.is_buffering is False
+    assert resumed[0] == 0
+    assert resumed[-1] == 12000
+
+    # 3. Max-cap drift protection (> 600 ms -> trims immediately back to 220 ms)
+    while jb.overruns == 0:
+        jb.push(tone)
+    assert jb.overruns == 1
+    assert abs(jb.buffered_ms - 220.0) < 0.1
+
+
+def test_continuous_resampler_12k_to_48k_preserves_smooth_sine() -> None:
+    resampler = ContinuousResampler(input_rate=12000, output_rate=48000)
+    # 3 chunks of 300 samples at 12 kHz (1000 Hz sine) -> 3600 samples at 48 kHz
+    t = np.arange(900, dtype=np.float64) / 12000.0
+    sine_12k = 16000.0 * np.sin(2.0 * math.pi * 1000.0 * t)
+
+    out_chunks = [
+        resampler.process(sine_12k[0:300]),
+        resampler.process(sine_12k[300:600]),
+        resampler.process(sine_12k[600:900]),
+    ]
+    full = np.concatenate(out_chunks)
+    assert full.size == 3600
+    # Verify smooth continuity across packet boundaries (no large step clicks)
+    max_step = int(np.max(np.abs(np.diff(full[200:].astype(np.int32)))))
+    assert max_step < 2600  # 1 kHz at 48 kHz with amp 16000 has max slope ~2094/sample
+
+
+def test_openwebrx_adpcm_sync_order_and_dynamic_audio_rate() -> None:
+    # Verify OpenWebRX SYNC block parses <hh as (idx, pred) and decodes low nibble first
+    dec = ImaAdpcmDecoder()
+    payload = b"SYNC" + struct.pack("<hh", 10, -500) + bytes([0x80])  # low=0 (+step>>3), high=8 (-step>>3)
+    samples = dec.decode(payload)
+    assert samples.size == 2
+    assert samples[0] > -500  # low nibble (0, positive) decoded first
+    assert samples[1] < samples[0]  # high nibble (8, negative) decoded second
+    assert dec.idx == 8  # 10 - 1 - 1
+
+    # Verify AudioOpenWebRx updates resampler rate dynamically from config JSON
+    src = AudioOpenWebRx("wss://example.invalid/ws/")
+    assert src._resampler.input_rate == 12000
+    src._apply_config_message({"type": "config", "value": {"audio_rate": 16000, "audio_compression": "none"}})
+    assert src._resampler.input_rate == 16000
+    assert src._audio_compression == "none"
+    src._apply_config_message({"type": "config", "value": {"output_rate": 11025}})
+    assert src._resampler.input_rate == 11025

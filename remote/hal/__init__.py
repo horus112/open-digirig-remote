@@ -2,7 +2,28 @@
 
 from remote.hal.audio_mock import AudioMock
 from remote.hal.audio_real import AudioReal
-from remote.hal.factory import HardwareBundle, create_hardware
+from remote.hal.backends import (
+    AudioLevelCosBackend,
+    CatBackend,
+    CatPollCosBackend,
+    CatPttBackend,
+    Cm108HidPttBackend,
+    CosBackend,
+    GpioPttBackend,
+    HamlibCatBackend,
+    NoneCatBackend,
+    NoneCosBackend,
+    PttBackend,
+    RpiGpioCosBackend,
+    Rt95MicBusCatBackend,
+    SerialControlLinePttBackend,
+    SerialCtsCosBackend,
+    SwappableAudioProxy,
+    SwappablePttProxy,
+    UnsupportedCapabilityError,
+    VoxPttBackend,
+)
+from remote.hal.factory import HardwareBundle, create_hardware, create_hardware_for_profile
 from remote.hal.gpio_mock import GpioMock
 from remote.hal.gpio_real import GpioReal
 from remote.hal.interfaces import (
@@ -26,6 +47,7 @@ from remote.hal.interfaces import (
     compute_audio_level,
     validate_v1_offset,
 )
+from remote.hal.probe import probe_hardware
 from remote.hal.radio_mock import RadioMock
 from remote.hal.radio_real import RadioReal, SerialWorker
 
@@ -33,29 +55,50 @@ __all__ = [
     "AudioDeviceInfo",
     "AudioHAL",
     "AudioLevel",
+    "AudioLevelCosBackend",
     "AudioMock",
     "AudioReal",
     "BusHealth",
+    "CatBackend",
+    "CatPollCosBackend",
+    "CatPttBackend",
+    "Cm108HidPttBackend",
+    "CosBackend",
     "GpioEvent",
     "GpioHAL",
     "GpioInterlockError",
     "GpioMock",
+    "GpioPttBackend",
     "GpioReal",
     "HalError",
+    "HamlibCatBackend",
     "HardwareBundle",
     "MemoryModeError",
+    "NoneCatBackend",
+    "NoneCosBackend",
     "ProtocolError",
+    "PttBackend",
     "RadioError",
     "RadioHAL",
     "RadioMock",
     "RadioReal",
     "RadioSnapshot",
     "RadioStatus",
+    "RpiGpioCosBackend",
+    "Rt95MicBusCatBackend",
+    "SerialControlLinePttBackend",
+    "SerialCtsCosBackend",
     "SerialWorker",
+    "SwappableAudioProxy",
+    "SwappablePttProxy",
     "ToneState",
+    "UnsupportedCapabilityError",
     "UnsupportedDuplexError",
     "VerifyError",
+    "VoxPttBackend",
     "compute_audio_level",
     "create_hardware",
+    "create_hardware_for_profile",
+    "probe_hardware",
     "validate_v1_offset",
 ]

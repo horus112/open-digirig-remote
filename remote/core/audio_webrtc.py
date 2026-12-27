@@ -19,16 +19,57 @@ import logging
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
 import numpy as np
 
+from remote.core.audio_dsp import RxDspChain, TxDspChain
 from remote.core.watchdog import PttWatchdog
-from remote.hal.interfaces import AudioHAL, AudioLevel, GpioHAL, HalError
+from remote.hal.interfaces import AudioHAL, AudioLevel, GpioHAL, HalError, compute_audio_level
+from remote.storage.audio_settings import AudioSettingsStore
 
 logger = logging.getLogger(__name__)
+
+# Soft-limiter curve constants: linear up to -3 dBFS, smooth tanh ceiling at -1 dBFS.
+_SOFT_LIMITER_THRESHOLD = 10.0 ** (-3.0 / 20.0)  # ~0.70795
+_SOFT_LIMITER_CEILING = 10.0 ** (-1.0 / 20.0)  # ~0.89125
+_SOFT_LIMITER_HEADROOM = _SOFT_LIMITER_CEILING - _SOFT_LIMITER_THRESHOLD
+
+
+def apply_pcm_gain(
+    pcm_int16: bytes,
+    gain_db: float,
+    *,
+    soft_limiter: bool = False,
+) -> bytes:
+    """Scale mono Int16 PCM by `gain_db` and optionally apply a C1 tanh soft-limiter.
+
+    When `soft_limiter=True`, signals up to -3 dBFS pass linearly without coloration,
+    while peaks above -3 dBFS smoothly saturate toward a -1 dBFS ceiling so sudden
+    voice spikes cannot hard-clip the transceiver microphone input.
+    """
+    if not pcm_int16:
+        return pcm_int16
+    if abs(gain_db) < 1e-6 and not soft_limiter:
+        return pcm_int16
+
+    samples = np.frombuffer(pcm_int16, dtype="<i2").astype(np.float64) / 32768.0
+    if abs(gain_db) >= 1e-6:
+        samples = samples * (10.0 ** (gain_db / 20.0))
+
+    if soft_limiter:
+        abs_x = np.abs(samples)
+        over = abs_x > _SOFT_LIMITER_THRESHOLD
+        if np.any(over):
+            excess = (abs_x[over] - _SOFT_LIMITER_THRESHOLD) / _SOFT_LIMITER_HEADROOM
+            limited = _SOFT_LIMITER_THRESHOLD + _SOFT_LIMITER_HEADROOM * np.tanh(excess)
+            samples[over] = np.sign(samples[over]) * limited
+
+    scaled = np.round(np.clip(samples * 32768.0, -32768.0, 32767.0)).astype("<i2")
+    return scaled.tobytes()
 
 try:
     import av  # type: ignore[import-not-found]
@@ -67,7 +108,7 @@ class RxAudioStreamTrack(MediaStreamTrack):  # type: ignore[misc]
         *,
         sample_rate: int = 48000,
         frame_ms: int = 20,
-        max_queue_frames: int = 5,
+        max_queue_frames: int = 10,
     ) -> None:
         super().__init__()
         self._sample_rate = sample_rate
@@ -138,21 +179,31 @@ class WebRtcAudioManager:
         watchdog: PttWatchdog,
         gpio: GpioHAL,
         *,
+        audio_settings: AudioSettingsStore | None = None,
         ice_servers: list[str] | None = None,
         ice_gather_timeout_s: float = 2.0,
+        is_calibration_active: Callable[[], bool] | None = None,
+        on_client_webrtc_lost: Callable[[str], None] | None = None,
     ) -> None:
         self._audio = audio
         self._watchdog = watchdog
         self._gpio = gpio
+        self._audio_settings = audio_settings or AudioSettingsStore()
         self._ice_servers = ice_servers or []
         self._ice_gather_timeout_s = ice_gather_timeout_s
+        self._is_calibration_active = is_calibration_active
+        self._on_client_webrtc_lost = on_client_webrtc_lost
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._sessions: dict[str, _WebRtcSession] = {}
         self._rx_tracks: set[RxAudioStreamTrack] = set()
+        self._raw_capture_sinks: list[list[bytes]] = []
         self._lock = threading.RLock()
 
         self._silence_frame = bytes(self._audio.frame_bytes)
+        self._processed_rx_level = AudioLevel()
+        self._rx_dsp = RxDspChain(self._audio.sample_rate, self._audio.frame_ms)
+        self._tx_dsp = TxDspChain(self._audio.sample_rate)
         self._tx_frames_forwarded = 0
         self._tx_frames_dropped = 0
         self._tx_silence_flushes = 0
@@ -186,11 +237,51 @@ class WebRtcAudioManager:
             self._rx_running = False
         self._audio.stop_rx()
 
+    def reset_dsp(self) -> None:
+        """Reset internal RX & TX DSP filter states cleanly (e.g. on profile switch/reset)."""
+        self._rx_dsp.reset()
+        self._tx_dsp.reset()
+
+    def get_rx_level(self) -> AudioLevel:
+        """Return latest post-DSP / post-RX-Gain audio level (or raw AudioHAL level if idle)."""
+        with self._lock:
+            if self._rx_running and self._rx_frames_received > 0:
+                return self._processed_rx_level
+        return self._audio.get_rx_level()
+
+    async def capture_raw_rx_frames(self, duration_s: float = 2.0) -> list[bytes]:
+        """Collect raw pre-DSP RX PCM frames for `duration_s` seconds (non-blocking)."""
+        dur = max(0.3, min(5.0, float(duration_s)))
+        if not self._rx_running:
+            self.start_rx_capture()
+        sink: list[bytes] = []
+        with self._lock:
+            self._raw_capture_sinks.append(sink)
+        try:
+            await asyncio.sleep(dur)
+        finally:
+            with self._lock, contextlib.suppress(ValueError):
+                self._raw_capture_sinks.remove(sink)
+        return list(sink)
+
     def on_rx_frame(self, pcm_int16: bytes, level: AudioLevel) -> None:
         """Callback invoked from AudioHAL capture thread for each 20 ms RX frame."""
-        del level  # Level is already stored on AudioHAL and broadcast at ~10 Hz by RadioPoller
+        # Tap raw pre-DSP PCM before any RX DSP or gain processing runs
+        with self._lock:
+            if self._raw_capture_sinks:
+                for sink in self._raw_capture_sinks:
+                    sink.append(pcm_int16)
+
+        cfg = self._audio_settings.active_settings()
+        dsp_cfg, force_bypass = self._audio_settings.active_dsp_runtime()
+        processed_pcm = self._rx_dsp.process_pcm(pcm_int16, dsp_cfg, force_bypass=force_bypass)
+        if abs(cfg.rx_gain_db) >= 1e-6:
+            processed_pcm = apply_pcm_gain(processed_pcm, cfg.rx_gain_db, soft_limiter=False)
+        processed_level = level if processed_pcm is pcm_int16 else compute_audio_level(processed_pcm)
+
         with self._lock:
             self._rx_frames_received += 1
+            self._processed_rx_level = processed_level
             loop = self._loop
             tracks = list(self._rx_tracks)
         if not tracks or loop is None or loop.is_closed():
@@ -198,13 +289,19 @@ class WebRtcAudioManager:
 
         def _fan_out() -> None:
             for track in tracks:
-                track.push_pcm_nowait(pcm_int16)
+                track.push_pcm_nowait(processed_pcm)
 
         with contextlib.suppress(RuntimeError):
             loop.call_soon_threadsafe(_fan_out)
 
     def is_tx_audio_permitted(self, session_client_id: str | None) -> bool:
-        """Hard PTT gate: audio may ONLY pass to TX when watchdog & GPIO are TX_ACTIVE for owner."""
+        """Hard PTT gate: audio may ONLY pass to TX when watchdog & GPIO are TX_ACTIVE for owner.
+
+        While the server-side TX calibration generator is active, normal browser
+        microphone audio is strictly muted/dropped so only the clean sine wave transmits.
+        """
+        if self._is_calibration_active is not None and self._is_calibration_active():
+            return False
         if not self._watchdog.is_tx_active():
             return False
         if not self._gpio.get_ptt():
@@ -224,9 +321,17 @@ class WebRtcAudioManager:
             logger.debug("TX silence flush skipped (audio TX unavailable)", exc_info=True)
 
     def process_tx_pcm(self, pcm_int16: bytes, *, session_client_id: str | None) -> bool:
-        """Apply hard PTT gate to one 48 kHz mono Int16 PCM frame; returns True if forwarded."""
+        """Apply hard PTT gate, TX DSP chain, TX gain, and optional soft-limiter to browser mic."""
         if self.is_tx_audio_permitted(session_client_id):
-            self._audio.write_tx(pcm_int16)
+            cfg = self._audio_settings.active_settings()
+            dsp_cfg, force_bypass = self._audio_settings.active_dsp_runtime()
+            processed = self._tx_dsp.process_pcm(pcm_int16, dsp_cfg, force_bypass=force_bypass)
+            processed = apply_pcm_gain(
+                processed,
+                cfg.tx_gain_db,
+                soft_limiter=cfg.tx_soft_limiter,
+            )
+            self._audio.write_tx(processed)
             with self._lock:
                 self._tx_frames_forwarded += 1
             return True
@@ -328,6 +433,9 @@ class WebRtcAudioManager:
         @pc.on("connectionstatechange")
         async def _on_connection_state_change() -> None:
             if pc.connectionState in ("failed", "closed", "disconnected"):
+                if client_id is not None and self._on_client_webrtc_lost is not None:
+                    with contextlib.suppress(Exception):
+                        self._on_client_webrtc_lost(client_id)
                 await self.hangup(session_id)
 
         try:

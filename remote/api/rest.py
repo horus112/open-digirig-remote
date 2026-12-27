@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, Field
 
 from remote.api.auth import verify_rest_auth
 from remote.core.service import TransceiverService, TxActiveError
@@ -18,6 +19,12 @@ from remote.storage.models import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["v1"])
+compat_audio_router = APIRouter(prefix="/api/audio", tags=["audio"])
+compat_status_router = APIRouter(prefix="/api", tags=["status"])
+
+
+class AutoOptimizeRequest(BaseModel):
+    duration_s: float = Field(default=2.0, ge=0.3, le=5.0)
 
 
 def _service(request: Request) -> TransceiverService:
@@ -39,6 +46,18 @@ def get_health(request: Request) -> dict[str, Any]:
     return payload
 
 
+@router.get("/status", dependencies=[Depends(verify_rest_auth)])
+def get_status_v1(request: Request) -> dict[str, Any]:
+    ws_manager = request.app.state.ws_manager
+    return _service(request).get_status_payload(active_clients=ws_manager.client_count())
+
+
+@compat_status_router.get("/status", dependencies=[Depends(verify_rest_auth)])
+def get_status_compat(request: Request) -> dict[str, Any]:
+    ws_manager = request.app.state.ws_manager
+    return _service(request).get_status_payload(active_clients=ws_manager.client_count())
+
+
 @router.get("/config", dependencies=[Depends(verify_rest_auth)])
 def get_config(request: Request) -> dict[str, Any]:
     return _service(request).get_public_config()
@@ -47,6 +66,42 @@ def get_config(request: Request) -> dict[str, Any]:
 @router.get("/state", dependencies=[Depends(verify_rest_auth)])
 def get_state(request: Request) -> dict[str, Any]:
     return _service(request).get_full_state()
+
+
+@router.get("/audio/settings", dependencies=[Depends(verify_rest_auth)])
+def get_audio_settings(request: Request) -> dict[str, Any]:
+    return _service(request).get_audio_settings()
+
+
+async def _run_auto_optimize(
+    request: Request,
+    payload: AutoOptimizeRequest | None,
+) -> dict[str, Any]:
+    duration_s = payload.duration_s if payload is not None else 2.0
+    try:
+        return await _service(request).auto_optimize_rx_dsp(duration_s=duration_s)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        ) from exc
+
+
+@router.post("/audio/auto-optimize", dependencies=[Depends(verify_rest_auth)])
+async def auto_optimize_v1(
+    request: Request,
+    payload: AutoOptimizeRequest | None = None,
+) -> dict[str, Any]:
+    return await _run_auto_optimize(request, payload)
+
+
+@compat_audio_router.post("/auto-optimize", dependencies=[Depends(verify_rest_auth)])
+async def auto_optimize_compat(
+    request: Request,
+    payload: AutoOptimizeRequest | None = None,
+) -> dict[str, Any]:
+    return await _run_auto_optimize(request, payload)
 
 
 @router.get("/channels", response_model=list[Channel], dependencies=[Depends(verify_rest_auth)])
@@ -159,13 +214,15 @@ async def tune_channel(request: Request, channel_id: int) -> dict[str, Any]:
 @router.post("/mock/cos", dependencies=[Depends(verify_rest_auth)])
 async def set_mock_cos(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
     """Mock-only helper to toggle simulated RX carrier/COS (1 kHz test tone + S-meter)."""
-    hardware = request.app.state.hardware
+    service = _service(request)
+    hardware = service.hardware
     if not hardware.mock_mode:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Mock endpoints are disabled in real hardware mode",
         )
     active = bool(payload.get("active", False))
-    hardware.radio.set_mock_cos(cos_a=active, cos_b=active)
-    await _service(request).poll_status_once()
+    if hasattr(hardware.radio, "set_mock_cos"):
+        hardware.radio.set_mock_cos(cos_a=active, cos_b=active)
+    await service.poll_status_once()
     return {"mock_cos": active}

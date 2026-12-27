@@ -1,8 +1,8 @@
-# Systemarchitektur: RT95 / AT-778UV Remote-Steuerung (Raspberry Pi)
+# Systemarchitektur: Universelle Digi-Rig- & Remote-Steuerung (RT95 / AT-778UV + Hamlib / Digirig / AIOC / VOX)
 
-Dieses Dokument beschreibt die geplante Architektur für die Erweiterung des Repositories zu einer vollständigen Remote-Steuerung (Steuerung + bidirektionales Audio RX/TX) für ein **Retevis RT95 / AnyTone AT-778UV** auf einem **Raspberry Pi** mit responsiver Web-Oberfläche für Desktop und Smartphone.
+Dieses Dokument beschreibt die Architektur der Remote-Steuerung (`remote/`) – ursprünglich entwickelt für ein **Retevis RT95 / AnyTone AT-778UV** am Raspberry Pi und ausgebaut zu einer **universellen, plattformunabhängigen Digi-Rig- & Remote-Software** mit frei konfigurierbaren Geräteprofilen, bidirektionalem WebRTC-Audio, Echtzeit-RX/TX-DSP, geräte-adaptiver Web-Oberfläche (inkl. virtuellem VFO-Tuning-Rad) und eingebautem **`rigctld`-TCP-Proxy** für WSJT-X, Direwolf, FLDIGI & Winlink.
 
-Die bestehende Protokollbibliothek (`console/at778/radio.py`), das Forschungs-Harness (`harness/`) und die Protokolldokumentation (`docs/01`–`06`) bleiben unverändert erhalten und bilden das Fundament.
+Die bestehende Protokollbibliothek (`console/at778/radio.py`), das Forschungs-Harness (`harness/`) und die Protokolldokumentation (`docs/01`–`06`) bleiben unverändert erhalten und bilden weiterhin das Fundament für das `rt95_micbus`-Backend.
 
 ---
 
@@ -392,3 +392,64 @@ Jede Phase endet mit einem lauffähigen, getesteten Meilenstein (vollständig lo
     - **Audio-Controls:** Connect/Disconnect WebRTC, Browser-Ausgabelautstärke, Mikrofon-Auswahl, RX-Mute, Latenz-/Verbindungsindikator.
   - Deployment-Vorlagen (`deploy/rt95-remote.service`, `udev`-Regeln) für den Produktivbetrieb auf dem Raspberry Pi.
 - **Abnahme / Tests:** End-to-End-Funktionstest am Desktop & Smartphone (Responsive Layout, Touch-PTT, Kanalwechsel, Audio-Stream, Watchdog-Abbruch bei Netzwerkverlust).
+
+---
+
+## 8. Universelle Digi-Rig-Architektur (Ausbaustufe: Modulare HAL, Profile & `rigctld`-Proxy)
+
+Über die 4 Basis-Phasen hinaus wurde das System zu einer vollständig hardware-agnostischen Digi-Rig-Plattform erweitert (Raspberry Pi, Linux-Desktop, Windows):
+
+### 8.1 Modulare 4-Subsystem-HAL (`remote/hal/backends.py`, `factory.py`, `probe.py`)
+
+| Subsystem | Abstrakte Basis | Implementierte Treiber | Hinweise |
+| :--- | :--- | :--- | :--- |
+| **CAT** | `CatBackend` | `rt95_micbus`, `hamlib` (`rigctld` TCP), `none` | `rt95_micbus` nutzt weiterhin `console/at778/radio.py` + `SerialWorker`; `none` ermöglicht reinen Audio+PTT-Betrieb ohne CAT |
+| **PTT** | `PttBackend` | `rpi_gpio`, `cat`, `serial_rts`, `serial_dtr`, `cm108_hid`, `vox`, `mock` | Alle Treiber starten & schließen fail-safe auf AUS; `vox` trackt den logischen PTT-Zustand für Watchdog & TX-Audio-Gate ohne Hardware-Pin |
+| **COS / Squelch** | `CosBackend` | `cat_poll`, `rpi_gpio`, `serial_cts`, `audio_level`, `none` | `audio_level` bietet Software-Squelch (RMS dBFS + 3 dB Hysterese) |
+| **Audio** | `AudioHAL` (`AudioReal`, `AudioMock`, `AudioOpenWebRx`) | Kanalwahl `mono`, `left`, `right`; stabile Namens-Auflösung vor Index | `AudioOpenWebRx` nutzt IMA-ADPCM + Catmull-Rom-Resampler + 200-ms-Jitter-Buffer & 20-ms-Pacer |
+
+### 8.2 Zentrale Fail-Safe-Proxys & Live-Profilwechsel
+
+```mermaid
+flowchart LR
+    WD["PttWatchdog (OS-Thread)"] --> PROXY_PTT["SwappablePttProxy"]
+    RTC["WebRtcAudioManager (Hard PTT Gate + DSP)"] --> PROXY_AUD["SwappableAudioProxy"]
+    RIG["RigctldServer (TCP Proxy)"] --> SVC["TransceiverService"]
+    WS["Web-UI (WebSocket + REST)"] --> SVC
+    SVC --> WD
+    PROXY_PTT --> ACTIVE_PTT["Aktives PttBackend (GPIO / CAT / RTS / DTR / CM108 / VOX / Mock)"]
+    PROXY_AUD --> ACTIVE_AUD["Aktives AudioHAL (AudioReal / Mock / OpenWebRx)"]
+```
+
+- **Atomarer, ausfallsicherer Profilwechsel (`POST /api/profiles/{id}/activate`):**
+  1. `calibration.stop(force=True)` + `watchdog.emergency_stop(reason="profile_switch")` → PTT sofort hart AUS.
+  2. RX-Capture stoppen, TX-Stille flushen und altes `HardwareBundle` sauber abbauen (`close()`).
+  3. Neues Profil initialisieren (`create_hardware_for_profile` + `setup()`); bei Fehler automatischer Rollback auf das vorherige Profil (PTT bleibt sicher AUS).
+  4. Atomarer Swap in `SwappablePttProxy` und `SwappableAudioProxy`, Übernahme der profilspezifischen Audio-/DSP-Defaults (`rx_gain_db`, `tx_gain_db`, `voice`/`digimodes`), WebSocket-Broadcast (`profile.activated` + `state.full`).
+
+### 8.3 Geräteprofile, Presets, Hardware-Probe & Selbsttests
+
+- **SQLite (`device_profiles`, Schema v2 in `remote/storage/database.py` & `profiles.py`):** Persistente Profile inkl. `capabilities`-Block (`vfo_tune`, `band_limits`, `modes`, `s_meter`, `ctcss`, `power_control`, `up_down_gpio`, `offset`, `bandwidth`, `volume_control`, `squelch_control`, `dual_vfo`). Beim Erststart wird automatisch das Standard-Profil *„Retevis RT95 / AT-778UV (Standard)“* angelegt.
+- **7 eingebaute Geräte-Presets (`GET /api/profiles/presets`, `remote/storage/presets.py`):**
+  1. Retevis RT95 / AT-778UV (Mic-Bus)
+  2. Icom IC-7300 (USB / Hamlib)
+  3. Digirig Mobile (Universal)
+  4. AIOC / CM108 USB-Interface
+  5. Handfunkgerät ohne CAT (Audio + GPIO/Serial-PTT)
+  6. SignaLink USB / VOX-Interface (`ptt=vox`)
+  7. Direct-USB Transceiver – Yaesu / Kenwood (z. B. FT-991A / TS-590)
+- **Hardware-Probe (`GET /api/hardware/probe`):** Listet `/dev/serial/by-id/*` bzw. Windows `COM*`, Audio-In/Out-Geräte und verfügbare Treiber (meldet `rpi_gpio` auf Desktop-PCs sauber als nicht verfügbar).
+- **Sichere Selbsttests:** `POST /api/profiles/active/test/cat` (lesender Latenz-Check, `skipped` bei `cat=none`) und `POST /api/profiles/active/test/ptt` (Watchdog-gesteuerter Kurzimpuls `50..500 ms`, `409 Conflict` bei aktivem TX, `skipped` im `vox`-Modus).
+
+### 8.4 Eingebauter `rigctld`-TCP-Proxy (`remote/rigctld/server.py`)
+
+- Asynchroner Multi-Client-TCP-Server (`--rigctld-enable`, Default `127.0.0.1:4532`), kompatibel mit Hamlib `NET rigctl` (WSJT-X, Direwolf, FLDIGI, Winlink/VARA) inkl. Extended-Response-Protokoll (`+`-Präfix).
+- Jede TCP-Verbindung erhält eine eigene Owner-ID (`rigctld:<ip>:<port>`). `T 1` / `T 0` laufen ausschließlich über den zentralen `PttWatchdog` (gegenseitiger TX-Lock mit Web-UI, Hintergrund-Heartbeat, TOT-Schutz, sofortige Zwangsabschaltung bei TCP-Abbruch oder Web-UI-Not-Aus).
+- Status-Abfrage über `GET /api/status` / `GET /api/v1/status` sowie Live-Events `rigctld.status` in der Web-UI.
+
+### 8.5 Audio-DSP, Auto-Optimieren & Geräte-adaptives Web-UI
+
+- **RX- & TX-DSP (`remote/core/audio_dsp.py`, `audio_optimizer.py`):** Reine NumPy-Pipeline (dynamischer Sprach-Bandpass, De-Clicker, Auto-Notch, Spektral-NR/RNNoise-Fallback, 3-Band-EQ, RX-AGC, Soft Noise Gate; TX-HPF, Kompressor, Präsenz, `tanh` Soft-Limiter), verzögerungsfreier A/B-Bypass, automatischer Digimodes-Bypass sowie 2-s-**Auto-Optimieren** (`POST /api/audio/auto-optimize`) mit 1-Klick-Rückgängig.
+- **Adaptives Frontend (`remote/web/js/vfo_dial.js`, `profiles.js`, `calibration.js`, `app.js`):**
+  - Virtuelles SVG-**VFO-Tuning-Rad** (Maus-/Touch-Drag mit `touch-action: none`, Mausrad, Schrittweiten `10 Hz..25 kHz`, Bandgrenzen-Clamping, `100 ms` Write-Throttling).
+  - Dynamischer Mode-Umschalter aus `capabilities.modes` (`radio.set_mode`), kompakte **Audio+PTT-Statuskarte** für Profile ohne CAT sowie grafisches **Audio / Pegel**-Modal (60-FPS-VU-Meter, Mini-Oszilloskop, 5-s-Mic-Check, 10-s-TX-Sinus-Generator).

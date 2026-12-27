@@ -1,13 +1,41 @@
-dist/
-coverage.out
-*.uf2
-
-__pycache__/
-*.pyc
+# Python / Build / Test Artifacts
 .venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
-.env
-data/
+dist/
+build/
+coverage.out
+.coverage
+htmlcov/
 
+# Firmware / Misc
+*.uf2
+
+# Local Runtime Data, Databases, Certificates & Secrets
+data/
+certs/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite*
+audio_settings.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.log
+
+# IDE & OS Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

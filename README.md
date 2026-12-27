@@ -102,15 +102,21 @@ If you only want to use the radio, go to [`console/`](console/) and
 | 6 | [`docs/06-limits-and-the-race.md`](docs/06-limits-and-the-race.md) | what is not exposed, and the memory-mode race |
 |   | [`docs/instruction-set.md`](docs/instruction-set.md) | reference: dispatcher, sub-commands, frame formats, addresses |
 
-### Raspberry Pi Remote-Steuerung & WebRTC-Audio
+### Universelle Digi-Rig- & Remote-Steuerung (`remote/`)
 
-Dieses Repository enthält zusätzlich eine vollständige Remote-Steuerung (`remote/`) mit FastAPI, WebSockets, PTT-Watchdog, bidirektionalem WebRTC-Audio und responsiver Web-UI:
+Dieses Repository wurde zu einer **universellen, plattformunabhängigen Digi-Rig- und Remote-Software** (`remote/`) ausgebaut (Raspberry Pi, Linux-Desktop & Windows) – für das **Retevis RT95 / AT-778UV** ebenso wie für beliebige Transceiver über **Hamlib (`rigctld`)**, **Digirig Mobile**, **AIOC / CM108**, **SignaLink USB / VOX** oder Handfunkgeräte ohne CAT:
+
+- **Modulare 4-Subsystem-HAL & Geräteprofile (SQLite):** Frei konfigurierbare Profile (`CAT`, `PTT`, `COS`, `Audio` inkl. Kanalwahl `mono`/`left`/`right`), 7 eingebaute Geräte-Presets, Hardware-Probe (`/api/hardware/probe`) sowie direkte Selbsttests (**CAT-Check** & sicherer **200-ms-PTT-Kurztest**).
+- **Sicherheitskritischer OS-PTT-Watchdog & Live-Profilwechsel:** Unabhängiger Monitor-Thread (`time.monotonic()`), Single-Owner-TX-Lock, Heartbeat, TOT, Not-Aus und hartes WebRTC-TX-Audio-Gate über atomare Proxys (`SwappablePttProxy`).
+- **Eingebauter `rigctld`-TCP-Proxy (`--rigctld-enable`):** Multi-Client-Hamlib-NET-Server (inkl. `+`-Extended-Response-Protokoll) für gleichzeitigen Betrieb von **WSJT-X, Direwolf, FLDIGI & Winlink/VARA** zusammen mit der Web-UI – ohne Port- oder PTT-Konflikte.
+- **Bidirektionales WebRTC-Audio, Echtzeit-DSP & Einpegel-Tool:** Opus 48 kHz, modulare RX-/TX-DSP-Kette (Bandpass, De-Clicker, Auto-Notch, Spektral-NR, 3-Band-EQ, AGC, Soft Gate, TX-Kompressor & Soft-Limiter), **2-s-Auto-Optimieren** mit Rückgängig, 60-FPS-VU-Meter + Mini-Oszilloskop, 5-s-Mic-Check und 10-s-TX-Sinus-Generator.
+- **Geräte-adaptives Web-UI (Desktop & Smartphone):** Virtuelles SVG-**VFO-Tuning-Rad**, dynamischer Mode-Umschalter aus `capabilities.modes`, kompakte **Audio+PTT**-Ansicht für Profile ohne CAT, Relais-/Kanaldatenbank (JSON & CHIRP-CSV) und optionales lokales HTTPS (`--https-self-signed`).
 
 | Dokument | Inhalt |
 |---|---|
-| [`docs/HARDWARE.md`](docs/HARDWARE.md) | Schaltplan, kreuzungsfreies 5×7-cm-Lochrasterlayout, RJ45-/GPIO-Belegung, Stückliste (BOM) & Inbetriebnahme |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Systemarchitektur, HAL & Mock-Modus, REST-/WebSocket-Spezifikation, PTT-Watchdog & WebRTC-Pipeline |
-| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Raspberry-Pi-OS-Pakete, `udev`/ALSA-Einrichtung & HTTPS-Setup (Caddy/Nginx/Tailscale) für Browser-Mikrofon |
+| [`docs/HARDWARE.md`](docs/HARDWARE.md) | RT95-Schaltplan, kreuzungsfreies 5×7-cm-Lochrasterlayout, RJ45-/GPIO-Belegung, Stückliste (BOM) & Inbetriebnahme |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Systemarchitektur, 4-Subsystem-HAL, Geräteprofile & Presets, PTT-Watchdog, `rigctld`-Proxy, DSP & WebRTC-Pipeline |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Raspberry-Pi- & Desktop-Setup, PipeWire/WASAPI Audio-Sharing, `rigctld`-Proxy für WSJT-X/Direwolf, CM108/AIOC-`udev` & HTTPS |
 
 ## In this repo
 

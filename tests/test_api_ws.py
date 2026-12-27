@@ -10,8 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from remote.config import Settings
+from remote.core.tls import ensure_self_signed_cert, format_startup_urls
 from remote.hal.radio_mock import RadioMock
-from remote.main import create_app
+from remote.main import create_app, resolve_tls_config
 
 
 def _make_test_app(
@@ -292,6 +293,7 @@ def test_web_ui_static_assets_and_mock_cos_endpoint(tmp_path: Path) -> None:
         for asset in (
             "/css/styles.css",
             "/js/app.js",
+            "/js/calibration.js",
             "/js/ws-client.js",
             "/js/webrtc-client.js",
             "/js/meter.js",
@@ -309,3 +311,46 @@ def test_web_ui_static_assets_and_mock_cos_endpoint(tmp_path: Path) -> None:
         r_cos_off = client.post("/api/v1/mock/cos", json={"active": False})
         assert r_cos_off.status_code == 200
         assert client.get("/api/v1/state").json()["radio"]["cos_a"] is False
+
+
+def test_https_self_signed_cert_generation_caching_and_config(tmp_path: Path) -> None:
+    from cryptography import x509
+
+    # 1. Partial SSL cert/key settings rejected
+    with pytest.raises(ValueError, match="ssl_certfile"):
+        Settings(ssl_certfile=tmp_path / "only.crt")
+
+    # 2. Self-signed cert generation includes localhost, 127.0.0.1, and custom LAN IP SAN
+    cert_dir = tmp_path / "certs"
+    cert_path, key_path = ensure_self_signed_cert(cert_dir, extra_ips=["192.168.99.42"])
+    assert cert_path.exists()
+    assert key_path.exists()
+
+    cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+    san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    dns_names = set(san.get_values_for_type(x509.DNSName))
+    ip_addrs = {str(ip) for ip in san.get_values_for_type(x509.IPAddress)}
+    assert "localhost" in dns_names
+    assert "127.0.0.1" in ip_addrs
+    assert "192.168.99.42" in ip_addrs
+
+    # 3. Second call reuses cached certificate (same serial number)
+    cert_path2, key_path2 = ensure_self_signed_cert(cert_dir, extra_ips=["192.168.99.42"])
+    assert cert_path2 == cert_path
+    assert key_path2 == key_path
+    cert2 = x509.load_pem_x509_certificate(cert_path2.read_bytes())
+    assert cert2.serial_number == cert.serial_number
+
+    # 4. resolve_tls_config honors https_self_signed=True and startup URL formatting
+    cfg = Settings(
+        mock_hardware=True,
+        database_path=tmp_path / "channels.db",
+        https_self_signed=True,
+    )
+    resolved_cert, resolved_key = resolve_tls_config(cfg)
+    assert resolved_cert is not None and Path(resolved_cert).exists()
+    assert resolved_key is not None and Path(resolved_key).exists()
+
+    urls = format_startup_urls("0.0.0.0", 8443, https=True)
+    assert urls[0] == "https://localhost:8443/"
+    assert all(u.startswith("https://") for u in urls)

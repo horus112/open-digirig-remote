@@ -3,17 +3,23 @@
  */
 
 export class WebRtcAudioClient {
-  constructor({ audioElement, getAuthHeaders, onStateChange, onNotice }) {
+  constructor({ audioElement, getAuthHeaders, onStateChange, onNotice, onRxStream }) {
     this._audioEl = audioElement;
     this._getAuthHeaders = getAuthHeaders;
     this._onStateChange = onStateChange;
     this._onNotice = onNotice;
+    this._onRxStream = onRxStream;
 
     this._pc = null;
     this._localStream = null;
+    this._rxStream = null;
     this._sessionId = null;
     this._connected = false;
     this._muted = false;
+  }
+
+  get rxStream() {
+    return this._rxStream;
   }
 
   get connected() {
@@ -34,6 +40,13 @@ export class WebRtcAudioClient {
     this._audioEl.muted = this._muted;
   }
 
+  setTxMicMuted(muted) {
+    if (!this._localStream) return;
+    for (const track of this._localStream.getAudioTracks()) {
+      track.enabled = !muted;
+    }
+  }
+
   async enumerateMicrophones() {
     if (!navigator.mediaDevices?.enumerateDevices) {
       return [];
@@ -51,8 +64,10 @@ export class WebRtcAudioClient {
     pc.addEventListener("track", (event) => {
       if (event.track.kind === "audio") {
         const stream = event.streams?.[0] || new MediaStream([event.track]);
+        this._rxStream = stream;
         this._audioEl.srcObject = stream;
         this._audioEl.muted = this._muted;
+        this._onRxStream?.(stream);
         this._audioEl.play().catch(() => {
           this._onNotice?.("Audio-Wiedergabe vom Browser blockiert — bitte erneut klicken.", "warn");
         });
@@ -72,7 +87,12 @@ export class WebRtcAudioClient {
 
     // Try capturing microphone for TX; fall back to RX-only if browser blocks getUserMedia (e.g. HTTP LAN).
     let hasMic = false;
-    if (navigator.mediaDevices?.getUserMedia) {
+    if (!window.isSecureContext) {
+      this._onNotice?.(
+        "Mikrofon im Browser gesperrt (unsicheres HTTP): Bitte über https:// (z. B. --https-self-signed) oder direkt über http://localhost aufrufen — verbinde im reinen RX-Modus.",
+        "warn"
+      );
+    } else if (navigator.mediaDevices?.getUserMedia) {
       try {
         const audioConstraints = {
           echoCancellation: Boolean(echoCancellation),
@@ -93,13 +113,13 @@ export class WebRtcAudioClient {
         hasMic = true;
       } catch (err) {
         this._onNotice?.(
-          `Mikrofon nicht verfügbar (${err.name || err.message}) — verbinde im reinen RX-Modus. Für TX-Mikrofon ist HTTPS erforderlich.`,
+          `Mikrofon nicht verfügbar (${err.name || err.message}) — verbinde im reinen RX-Modus. Bitte Mikrofonberechtigung prüfen.`,
           "warn"
         );
       }
     } else {
       this._onNotice?.(
-        "Browser erlaubt kein Mikrofon auf unsicherer HTTP-Verbindung (nur HTTPS/localhost) — verbinde im RX-Modus.",
+        "Mikrofon-API (getUserMedia) in diesem Browser nicht verfügbar — verbinde im reinen RX-Modus.",
         "warn"
       );
     }
@@ -161,7 +181,9 @@ export class WebRtcAudioClient {
       this._pc = null;
     }
 
+    this._rxStream = null;
     this._audioEl.srcObject = null;
+    this._onRxStream?.(null);
 
     if (sid) {
       try {

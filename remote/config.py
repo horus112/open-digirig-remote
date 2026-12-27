@@ -23,6 +23,17 @@ class Settings(BaseSettings):
         default=False,
         description="Run with full in-memory Radio/GPIO/Audio mocks instead of physical hardware.",
     )
+    mock_audio: bool | None = Field(
+        default=None,
+        description="Override audio mock independently (False = real/Stereomix audio with mock Radio/GPIO).",
+    )
+    openwebrx_url: str | None = Field(
+        default=None,
+        description="Optional live OpenWebRX WebSocket URL (e.g. wss://openwebrx.example.org/ws/) as RX test source.",
+    )
+    openwebrx_profile: str | None = Field(default=None)
+    openwebrx_mod: str = Field(default="nfm")
+    openwebrx_offset_hz: int = Field(default=0)
 
     # Serial mic bus (original USB programming cable, RJ45 pin 8 / pin 1)
     serial_port: str = Field(default="/dev/ttyUSB0")
@@ -57,7 +68,44 @@ class Settings(BaseSettings):
     host: str = Field(default="0.0.0.0")
     port: int = Field(default=8080, ge=1, le=65535)
     database_path: Path = Field(default=Path("./data/channels.db"))
+    audio_settings_path: Path | None = Field(default=None)
     auth_token: str | None = Field(default=None)
+
+    # Optional local HTTPS / TLS (required for browser microphone over LAN IP / iOS Safari)
+    ssl_certfile: Path | None = Field(default=None)
+    ssl_keyfile: Path | None = Field(default=None)
+    https_self_signed: bool = Field(
+        default=False,
+        description="Auto-generate and cache a local self-signed SAN certificate for HTTPS.",
+    )
+
+    # Built-in Hamlib rigctld-compatible TCP proxy server (for WSJT-X, Direwolf, FLDIGI, Winlink)
+    rigctld_enabled: bool = Field(
+        default=False,
+        description="Enable built-in Hamlib rigctld-compatible TCP server sharing HAL & PTT watchdog.",
+    )
+    rigctld_host: str = Field(
+        default="127.0.0.1",
+        description="Bind address for built-in rigctld TCP server (default 127.0.0.1 for safety).",
+    )
+    rigctld_port: int = Field(
+        default=4532,
+        ge=0,
+        le=65535,
+        description="TCP port for built-in rigctld server (0 = OS ephemeral port for tests).",
+    )
+
+    def resolved_audio_settings_path(self) -> Path | None:
+        if self.audio_settings_path is not None:
+            return self.audio_settings_path
+        if str(self.database_path) == ":memory:":
+            return None
+        return self.database_path.parent / "audio_settings.json"
+
+    def resolved_cert_dir(self) -> Path:
+        if str(self.database_path) == ":memory:":
+            return Path("./data/certs")
+        return self.database_path.parent / "certs"
 
     def parsed_ice_servers(self) -> list[str]:
         return [u.strip() for u in self.webrtc_ice_servers.split(",") if u.strip()]
@@ -71,6 +119,8 @@ class Settings(BaseSettings):
         pins = {self.gpio_ptt_pin, self.gpio_up_pin, self.gpio_down_pin}
         if len(pins) != 3:
             raise ValueError("GPIO pins for PTT, UP, and DOWN must all be distinct")
+        if bool(self.ssl_certfile) != bool(self.ssl_keyfile):
+            raise ValueError("ssl_certfile and ssl_keyfile must both be set together")
         return self
 
 

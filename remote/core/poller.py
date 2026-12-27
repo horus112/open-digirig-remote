@@ -23,13 +23,15 @@ class RadioPoller:
         status_period_s: float = 1.0,
         snapshot_period_s: float = 2.0,
         ptt_tick_period_s: float = 1.0,
-        audio_level_period_s: float = 0.1,
+        audio_level_period_s: float = 0.05,
+        calibration_tick_period_s: float = 0.25,
     ) -> None:
         self._service = service
         self._status_period_s = max(0.1, status_period_s)
         self._snapshot_period_s = max(0.2, snapshot_period_s)
         self._ptt_tick_period_s = max(0.1, ptt_tick_period_s)
-        self._audio_level_period_s = max(0.05, audio_level_period_s)
+        self._audio_level_period_s = max(0.03, audio_level_period_s)
+        self._calibration_tick_period_s = max(0.1, calibration_tick_period_s)
         self._tasks: list[asyncio.Task[None]] = []
         self._running = False
 
@@ -42,6 +44,7 @@ class RadioPoller:
             asyncio.create_task(self._snapshot_loop(), name="rt95-poll-snapshot"),
             asyncio.create_task(self._ptt_ticker_loop(), name="rt95-ptt-ticker"),
             asyncio.create_task(self._audio_level_loop(), name="rt95-audio-level"),
+            asyncio.create_task(self._calibration_ticker_loop(), name="rt95-calibration-ticker"),
         ]
 
     async def stop(self) -> None:
@@ -92,3 +95,15 @@ class RadioPoller:
                 await self._service.broadcast("audio.level", self._service.get_audio_level_dict())
             except Exception:
                 logger.debug("Audio level broadcast failed", exc_info=True)
+
+    async def _calibration_ticker_loop(self) -> None:
+        while self._running:
+            await asyncio.sleep(self._calibration_tick_period_s)
+            if self._service.calibration.is_active and self._service.has_subscribers():
+                try:
+                    await self._service.broadcast(
+                        "calibration.state",
+                        self._service.calibration.status().to_dict(),
+                    )
+                except Exception:
+                    logger.debug("Calibration ticker broadcast failed", exc_info=True)

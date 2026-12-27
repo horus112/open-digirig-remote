@@ -11,16 +11,20 @@
     <div class="topbar-brand">
       <span class="brand-dot" id="ws-dot" title="WebSocket-Status"></span>
       <div>
-        <h1 class="brand-title">RT95 / AT-778UV <span class="brand-sub">Remote</span></h1>
+        <h1 class="brand-title" id="brand-title">RT95 / AT-778UV <span class="brand-sub">Remote</span></h1>
         <div class="brand-meta" id="rig-ident">Verbinde mit Transceiver…</div>
       </div>
     </div>
 
     <div class="topbar-status">
+      <select id="profile-switcher" class="select select-sm profile-switcher" title="Aktives Geräteprofil wechseln" aria-label="Aktives Geräteprofil"></select>
+      <button type="button" class="btn btn-sm" id="btn-open-profiles" title="Geräteprofile &amp; Hardware-Interfaces konfigurieren">⚙️ Geräteprofile</button>
       <span class="badge badge-mock hidden" id="badge-mock">MOCK-MODUS</span>
       <span class="badge badge-neutral" id="badge-ws">WS: Getrennt</span>
       <span class="badge badge-neutral" id="badge-rtt">-- ms</span>
       <span class="badge badge-neutral" id="badge-audio">Audio: Aus</span>
+      <span class="badge badge-neutral hidden" id="badge-rigctld" title="Eingebauter Hamlib rigctld-Server">rigctld: Aus</span>
+      <button type="button" class="btn btn-sm" id="btn-open-calibration" title="Audio-Einpegel-Tool (RX VU-Meter, Oszilloskop &amp; TX-Testton)">🎚️ Audio / Pegel</button>
       <button type="button" class="btn btn-icon" id="btn-auth" title="Auth-Token setzen" aria-label="Auth-Token">🔑</button>
       <button type="button" class="btn btn-icon" id="btn-theme" title="Hell/Dunkel umschalten" aria-label="Design umschalten">☀️</button>
     </div>
@@ -34,8 +38,16 @@
   <main class="layout">
     <!-- ==================== LINKE SPALTE: TRANSCEIVER ==================== -->
     <section class="col-rig">
-      <!-- Digitales VFO-Display & S-Meter -->
+      <!-- Digitales VFO-Display, Mode-Umschalter, Tuning-Rad & S-Meter -->
       <article class="card vfo-card">
+        <div class="rig-profile-strip" id="rig-profile-strip">
+          <strong class="rig-profile-name" id="rig-display-profile-name">Retevis RT95 / AT-778UV</strong>
+          <div class="rig-driver-tags mono" id="rig-driver-tags">
+            <span class="driver-tag" id="tag-cat-driver">CAT: rt95_micbus</span>
+            <span class="driver-tag" id="tag-ptt-driver">PTT: mock</span>
+          </div>
+        </div>
+
         <div class="vfo-header">
           <div class="badge-row">
             <button type="button" class="slot-pill active" id="btn-slot-a">VFO A</button>
@@ -48,13 +60,46 @@
           <span class="active-ch-tag hidden" id="active-channel-badge"></span>
         </div>
 
-        <div class="freq-display-wrap">
-          <div class="freq-readout" id="freq-readout" title="Frequenz in MHz">145.500<span class="freq-sub">00</span></div>
+        <div class="freq-display-wrap" id="freq-display-wrap">
+          <div class="freq-readout" id="freq-readout" title="Frequenz in MHz (Mausrad zum Abstimmen)">145.500<span class="freq-sub">00</span></div>
           <span class="freq-unit">MHz</span>
         </div>
 
+        <!-- Dynamischer Mode-Umschalter (orientiert sich an capabilities.modes) -->
+        <div class="mode-bar hidden" id="mode-bar">
+          <span class="param-label">Mode</span>
+          <div class="mode-group" id="mode-group"></div>
+        </div>
+
+        <!-- Dynamische Bandwahl-Leiste (abgeleitet aus capabilities.band_limits) -->
+        <div class="band-bar hidden" id="band-bar">
+          <span class="param-label">Band</span>
+          <div class="band-group" id="band-group"></div>
+        </div>
+
+        <!-- Kompakte Audio+PTT-Statuskarte (nur sichtbar bei cat=none / vfo_tune=false) -->
+        <div class="audio-ptt-panel hidden" id="no-cat-banner">
+          <div class="audio-ptt-header">
+            <div>
+              <div class="audio-ptt-title" id="audio-ptt-profile-name">Audio + PTT Betrieb</div>
+              <div class="audio-ptt-sub" id="audio-ptt-profile-desc">Kein CAT-Treiber — Frequenz wird direkt am Funkgerät eingestellt.</div>
+            </div>
+            <div class="audio-ptt-badges mono">
+              <span class="badge badge-info" id="audio-ptt-mode-badge">PTT: VOX</span>
+              <span class="badge badge-neutral" id="audio-cos-mode-badge">COS: audio_level</span>
+            </div>
+          </div>
+          <div class="audio-ptt-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-audioptt-open-dsp">🎚️ Audio / Pegel &amp; DSP</button>
+            <button type="button" class="btn btn-sm" id="btn-audioptt-open-profiles">⚙️ Geräteprofil wechseln</button>
+          </div>
+        </div>
+
+        <!-- Virtuelles VFO-Tuning-Rad (sichtbar wenn capabilities.vfo_tune == true) -->
+        <div class="vfo-dial-wrap" id="vfo-dial-wrap"></div>
+
         <form class="freq-form" id="freq-form">
-          <div class="freq-input-group">
+          <div class="freq-input-group" id="freq-input-group">
             <input
               type="text"
               inputmode="decimal"
@@ -65,7 +110,7 @@
             />
             <button type="submit" class="btn btn-primary">Setzen</button>
           </div>
-          <div class="quick-freq-row">
+          <div class="quick-freq-row" id="quick-freq-row">
             <button type="button" class="btn btn-sm" data-quick-freq="145500000">2m 145.500</button>
             <button type="button" class="btn btn-sm" data-quick-freq="433500000">70cm 433.500</button>
             <button type="button" class="btn btn-sm btn-hw" id="btn-hw-down" title="Hardware DOWN-Impuls (GPIO 22)">▼ DOWN</button>
@@ -82,6 +127,161 @@
           <canvas id="rx-meter-canvas" class="meter-canvas" width="460" height="24"></canvas>
           <div class="meter-scale mono">
             <span>-90</span><span>-70</span><span>-50</span><span>-30</span><span>-15</span><span>0 dB</span>
+          </div>
+        </div>
+
+        <!-- Live Spektrum & Wasserfall (HF-Panadapter bei rf_spectrum=true, sonst AF-Audio 0–3.5 kHz) -->
+        <div class="waterfall-block" id="waterfall-section">
+          <div class="waterfall-header">
+            <div class="waterfall-title-wrap">
+              <span class="waterfall-title" id="wf-section-title">Audio-Wasserfall (0–3.5 kHz)</span>
+              <span class="wf-filter-pill mono hidden" id="wf-filter-label"></span>
+              <div class="wf-mode-tabs hidden" id="wf-mode-tabs">
+                <button type="button" class="seg-btn active" id="btn-wf-tab-hf">HF-Scope</button>
+                <button type="button" class="seg-btn" id="btn-wf-tab-af">AF-Audio</button>
+              </div>
+            </div>
+            <div class="waterfall-tools">
+              <!-- AF Audio Waterfall Controls -->
+              <div class="waterfall-tools-sub" id="wf-af-tools">
+                <label class="check-inline wf-auto-chk" title="Automatische Rauschpegel-Nachführung">
+                  <input type="checkbox" id="chk-wf-autogain" checked /> Auto
+                </label>
+                <input
+                  type="range"
+                  id="slider-wf-gain"
+                  class="wf-gain-slider"
+                  min="-20"
+                  max="30"
+                  step="1"
+                  value="0"
+                  title="Wasserfall-Dynamik / Kontrast (dB)"
+                  aria-label="Wasserfall-Kontrast in dB"
+                />
+                <span class="mono wf-gain-val" id="val-wf-gain">0 dB</span>
+              </div>
+
+              <!-- HF Spectrum Scope Controls (Span + Ref-Level) -->
+              <div class="waterfall-tools-sub hidden" id="wf-hf-tools">
+                <div class="wf-span-group" id="wf-hf-span-group">
+                  <button type="button" class="seg-btn" data-hf-span="25000">±25k</button>
+                  <button type="button" class="seg-btn active" data-hf-span="50000">±50k</button>
+                  <button type="button" class="seg-btn" data-hf-span="100000">±100k</button>
+                  <button type="button" class="seg-btn" data-hf-span="250000">±250k</button>
+                </div>
+                <label class="wf-ref-wrap" title="Scope Reference Level (dB)">
+                  <span>Ref</span>
+                  <input
+                    type="range"
+                    id="slider-hf-ref"
+                    class="wf-gain-slider"
+                    min="-20"
+                    max="20"
+                    step="1"
+                    value="0"
+                    aria-label="HF-Spektrum Ref-Level in dB"
+                  />
+                  <span class="mono wf-gain-val" id="val-hf-ref">0 dB</span>
+                </label>
+              </div>
+
+              <button type="button" class="btn btn-sm" id="btn-wf-toggle" aria-expanded="true">Ausblenden</button>
+            </div>
+          </div>
+
+          <div class="waterfall-body" id="waterfall-body">
+            <!-- HF Panadapter + 475-Bin HF Waterfall (Click-to-Tune) -->
+            <div class="wf-hf-view hidden" id="wf-hf-view">
+              <div class="wf-hf-stack">
+                <canvas
+                  id="wf-pan-canvas"
+                  class="wf-pan-canvas"
+                  width="475"
+                  height="92"
+                  title="Klicken / Tippen zum Abstimmen (Click-to-Tune)"
+                ></canvas>
+                <div class="wf-hf-scale mono" id="wf-hf-scale" aria-hidden="true"></div>
+                <canvas
+                  id="wf-hf-canvas"
+                  class="wf-hf-canvas"
+                  width="475"
+                  height="118"
+                  title="Klicken / Tippen zum Abstimmen (Click-to-Tune)"
+                ></canvas>
+                <div class="wf-hover-pill mono hidden" id="wf-hf-hover"></div>
+                <div class="wf-offline-overlay" id="wf-hf-offline">
+                  <span class="mono wf-waiting-text">Warte auf HF-Spektrum-Daten (CI-V 0x27)…</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- AF Audio Waterfall (0–3500 Hz via WebRTC Audio) -->
+            <div class="wf-af-view" id="wf-af-view">
+              <div class="wf-canvas-wrap">
+                <canvas id="wf-canvas" class="wf-canvas" width="460" height="110"></canvas>
+                <div class="wf-filter-band hidden" id="wf-filter-band" aria-hidden="true"></div>
+                <div class="wf-offline-overlay" id="wf-offline-overlay">
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-wf-connect">
+                    🔊 Audio verbinden für Wasserfall
+                  </button>
+                </div>
+              </div>
+              <div class="wf-scale mono" aria-hidden="true">
+                <span>0</span><span>500</span><span>1k</span><span>1.5k</span><span>2k</span><span>2.5k</span><span>3k</span><span>3.5k</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ATU, RX-Filter & erweiterte HF-CAT-Steuerleiste (nur sichtbar bei passenden Capabilities) -->
+        <div class="hf-cat-section hidden" id="hf-cat-section">
+          <div class="hf-cat-header">
+            <span class="param-label">HF / CAT-Steuerung</span>
+            <span class="swr-badge mono hidden" id="ctrl-swr-badge" title="TX Stehwellenverhältnis (SWR)">SWR —</span>
+          </div>
+
+          <!-- ATU (Antennentuner) -->
+          <div class="hf-cat-row hidden" id="ctrl-atu-wrap">
+            <span class="hf-cat-row-label">ATU</span>
+            <div class="hf-cat-btn-group">
+              <button type="button" class="seg-btn cat-toggle-btn" id="btn-atu-toggle" title="Internen Antennentuner ein-/ausschalten">ATU: AUS</button>
+              <button type="button" class="btn btn-sm btn-tune" id="btn-atu-tune" title="Antennentuner abstimmen (Hamlib G TUNE)">⚡ TUNE</button>
+            </div>
+          </div>
+
+          <!-- RX-Filter (Passband-Breite, mode-abhängige Presets FIL1/FIL2/FIL3) -->
+          <div class="hf-cat-row hidden" id="ctrl-rx-filter-wrap">
+            <div class="hf-cat-label-pair">
+              <span class="hf-cat-row-label">RX-Filter</span>
+              <span class="mono hf-cat-readout" id="val-passband">2.4 kHz</span>
+            </div>
+            <div class="hf-cat-btn-group" id="rx-filter-group"></div>
+          </div>
+
+          <!-- Stufenloser RF-Power-Slider (5–100 %) -->
+          <div class="hf-cat-slider-row hidden" id="ctrl-rf-power-wrap">
+            <div class="slider-header">
+              <label for="slider-rf-power">RF-Power</label>
+              <span class="mono"><strong id="val-rf-power">50</strong> % <small id="sync-rf-power" class="sync-tag"></small></span>
+            </div>
+            <input type="range" id="slider-rf-power" min="5" max="100" step="1" value="50" />
+          </div>
+
+          <!-- Empfänger-Toggles (PRE, ATT, NB, NR) & VFO-Tools (A<->B, A=B, SPLIT) -->
+          <div class="hf-cat-tools-grid" id="hf-cat-tools-grid">
+            <div class="hf-cat-btn-group hidden" id="ctrl-preamp-att-wrap">
+              <button type="button" class="seg-btn cat-toggle-btn" id="btn-cat-pre" title="RX Vorverstärker (Preamp)">PRE</button>
+              <button type="button" class="seg-btn cat-toggle-btn" id="btn-cat-att" title="RX Abschwächer (Attenuator)">ATT</button>
+            </div>
+            <div class="hf-cat-btn-group hidden" id="ctrl-nb-nr-wrap">
+              <button type="button" class="seg-btn cat-toggle-btn" id="btn-cat-nb" title="Transceiver Noise Blanker">NB</button>
+              <button type="button" class="seg-btn cat-toggle-btn" id="btn-cat-nr" title="Transceiver Noise Reduction">NR</button>
+            </div>
+            <div class="hf-cat-btn-group hidden" id="ctrl-split-wrap">
+              <button type="button" class="seg-btn" id="btn-vfo-swap" title="VFO A und B tauschen (G XCHG)">A↔B</button>
+              <button type="button" class="seg-btn" id="btn-vfo-copy" title="Aktiven VFO kopieren (G CPY)">A=B</button>
+              <button type="button" class="seg-btn cat-toggle-btn" id="btn-cat-split" title="Split-Betrieb aktivieren/deaktivieren">SPLIT</button>
+            </div>
           </div>
         </div>
       </article>
@@ -133,12 +333,12 @@
       </article>
 
       <!-- HF-Parameter, Töne, Squelch & Volume -->
-      <article class="card controls-card">
+      <article class="card controls-card" id="controls-card">
         <h2 class="card-title">Transceiver-Parameter</h2>
 
         <!-- Volume & Squelch (entprellt zum EEPROM-Schutz) -->
-        <div class="sliders-grid">
-          <div class="slider-control">
+        <div class="sliders-grid" id="sliders-rig-wrap">
+          <div class="slider-control" id="ctrl-volume-wrap">
             <div class="slider-header">
               <label for="slider-volume">Lautstärke (Rig)</label>
               <span class="mono"><strong id="val-volume">12</strong> / 36 <small id="sync-volume" class="sync-tag"></small></span>
@@ -146,7 +346,7 @@
             <input type="range" id="slider-volume" min="1" max="36" step="1" value="12" />
           </div>
 
-          <div class="slider-control">
+          <div class="slider-control" id="ctrl-squelch-wrap">
             <div class="slider-header">
               <label for="slider-squelch">Squelch</label>
               <span class="mono"><strong id="val-squelch">3</strong> / 9 <small id="sync-squelch" class="sync-tag"></small></span>
@@ -156,8 +356,8 @@
         </div>
 
         <!-- Power & Bandwidth -->
-        <div class="param-grid">
-          <div class="param-group">
+        <div class="param-grid" id="param-power-bw-wrap">
+          <div class="param-group" id="ctrl-power-wrap">
             <span class="param-label">Sendeleistung</span>
             <div class="seg-group" id="power-group">
               <button type="button" class="seg-btn" data-power="low">LOW</button>
@@ -166,7 +366,7 @@
             </div>
           </div>
 
-          <div class="param-group">
+          <div class="param-group" id="ctrl-bw-wrap">
             <span class="param-label">Bandbreite</span>
             <div class="seg-group" id="bw-group">
               <button type="button" class="seg-btn" data-bw="12500">12.5 kHz</button>
@@ -177,7 +377,7 @@
         </div>
 
         <!-- Offset / Ablage (v1: nur Simplex 0 und Negativ -) -->
-        <div class="param-group">
+        <div class="param-group" id="ctrl-offset-wrap">
           <span class="param-label">Relais-Ablage (v1: Simplex &amp; Negativ <code>-</code>)</span>
           <div class="offset-row">
             <select id="offset-duplex" class="select select-sm" aria-label="Duplex">
@@ -200,7 +400,7 @@
         </div>
 
         <!-- TX & RX Subtöne (CTCSS / DCS) -->
-        <div class="tones-grid">
+        <div class="tones-grid" id="ctrl-tones-wrap">
           <div class="tone-box">
             <span class="param-label">TX-Ton</span>
             <div class="tone-row">
@@ -244,6 +444,7 @@
           <div class="audio-btn-row">
             <button type="button" class="btn btn-primary btn-sm" id="btn-audio-toggle">Audio verbinden</button>
             <button type="button" class="btn btn-sm" id="btn-rx-mute">RX Stumm</button>
+            <button type="button" class="btn btn-sm" id="btn-audio-calibrate" title="Audio-Einpegel-Tool öffnen">🎚️ Pegel</button>
           </div>
         </div>
 
@@ -450,6 +651,612 @@
         <button type="submit" class="btn btn-primary">Import starten</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- ==================== MODAL: AUDIO / PEGEL (EINPEGEL-TOOL) ==================== -->
+  <dialog class="modal modal-wide" id="modal-calibration">
+    <div class="modal-form">
+      <div class="modal-header">
+        <h3>🎚️ Audio / Pegel — RX &amp; TX Einpegel-Tool</h3>
+        <button type="button" class="btn btn-icon" id="btn-cal-close" aria-label="Schließen">✕</button>
+      </div>
+
+      <!-- 1. RX-Pegelanzeige & Mini-Oszilloskop -->
+      <section class="cal-section">
+        <div class="cal-section-header">
+          <span class="cal-section-title">1. RX-Eingangspegel (Empfangs-Monitoring)</span>
+          <span class="badge badge-neutral" id="cal-rx-source">Backend-Pegel (20 Hz)</span>
+        </div>
+
+        <div class="cal-readouts">
+          <div class="cal-metric">
+            <span class="cal-metric-label">RMS</span>
+            <strong class="mono" id="cal-rx-rms">-96.0 dBFS</strong>
+          </div>
+          <div class="cal-metric">
+            <span class="cal-metric-label">Peak (1,5 s Hold)</span>
+            <strong class="mono" id="cal-rx-peak">-96.0 dBFS</strong>
+          </div>
+          <button type="button" class="btn-clip" id="btn-cal-clip" title="Klicken zum Zurücksetzen">CLIP</button>
+        </div>
+
+        <div class="cal-vu-wrap">
+          <canvas id="cal-vu-canvas" class="cal-vu-canvas" width="540" height="32"></canvas>
+          <div class="cal-vu-scale mono">
+            <span>-60</span>
+            <span>-48</span>
+            <span>-36</span>
+            <span class="scale-ok">-24</span>
+            <span class="scale-ok">-12</span>
+            <span class="scale-warn">-6</span>
+            <span class="scale-clip">0 dB</span>
+          </div>
+          <div class="cal-legend">
+            <span><i class="dot dot-ok"></i> Optimal: -24 bis -6 dBFS</span>
+            <span><i class="dot dot-warn"></i> Warnung: -6 bis -1 dBFS</span>
+            <span><i class="dot dot-clip"></i> Clip: &gt; -1 dBFS</span>
+          </div>
+        </div>
+
+        <div class="cal-scope-wrap">
+          <canvas id="cal-scope-canvas" class="cal-scope-canvas" width="540" height="104"></canvas>
+          <div class="cal-scope-overlay" id="cal-scope-hint">
+            <span>Live-Oszilloskop benötigt WebRTC-RX-Audio</span>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-cal-connect-webrtc">WebRTC verbinden</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Dauerhafte RX/TX Gain-Regler & Profile -->
+      <section class="cal-section">
+        <div class="cal-section-header">
+          <span class="cal-section-title">2. RX- &amp; TX-Gain (dauerhaft gespeichert)</span>
+          <div class="cal-profile-bar">
+            <div class="seg-group seg-2" id="cal-profile-group">
+              <button type="button" class="seg-btn active" data-cal-profile="voice">🗣️ Sprache</button>
+              <button type="button" class="seg-btn" data-cal-profile="digimodes">📡 Digimodes</button>
+            </div>
+            <button type="button" class="btn btn-sm" id="btn-cal-reset-gain" title="Aktuelles Profil auf 0 dB zurücksetzen">Reset (0 dB)</button>
+          </div>
+        </div>
+
+        <div class="sliders-grid cal-gain-grid">
+          <div class="slider-control">
+            <div class="slider-header">
+              <label for="cal-rx-gain">RX-Gain (Funkgerät → WebRTC)</label>
+              <strong class="mono" id="cal-rx-gain-val">0.0 dB</strong>
+            </div>
+            <input type="range" id="cal-rx-gain" min="-24" max="12" step="0.5" value="0" />
+          </div>
+
+          <div class="slider-control">
+            <div class="slider-header">
+              <label for="cal-tx-gain">TX-Gain (Mikrofon → Funkgerät)</label>
+              <strong class="mono" id="cal-tx-gain-val">0.0 dB</strong>
+            </div>
+            <input type="range" id="cal-tx-gain" min="-30" max="12" step="0.5" value="0" />
+          </div>
+        </div>
+
+        <label class="check-inline">
+          <input type="checkbox" id="chk-cal-limiter" checked />
+          TX Soft-Limiter aktivieren (sanfte Sättigung ab -3 dBFS, Schutz bei -1 dBFS)
+        </label>
+      </section>
+
+      <!-- 3. DSP & Sprachaufbereitung (RX & TX) -->
+      <section class="cal-section" id="cal-dsp-section">
+        <div class="cal-section-header">
+          <span class="cal-section-title">3. 🎛️ DSP &amp; Sprachaufbereitung</span>
+          <button type="button" class="btn btn-sm btn-dsp-bypass active" id="btn-dsp-bypass" title="Sofortiger A/B-Vergleich (DSP ein/aus)">
+            DSP: AKTIV
+          </button>
+        </div>
+
+        <div class="dsp-digimodes-banner hidden" id="dsp-digimodes-banner">
+          <strong>Digimodes-Profil aktiv:</strong> DSP ist im Digimodes-Profil automatisch auf <strong>Bypass</strong> (100 % linearer Signalpfad für APRS, Winlink, FT8).
+        </div>
+
+        <div class="dsp-auto-box" id="dsp-auto-box">
+          <div class="dsp-auto-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-dsp-auto-opt">✨ Auto-Optimieren (2 s)</button>
+            <button type="button" class="btn btn-sm" id="btn-dsp-auto-undo" disabled>Rückgängig</button>
+          </div>
+          <div class="dsp-auto-status" id="dsp-auto-status">
+            Analysiert 2 s Live-RX-Signal (Pre-DSP) und stimmt Bandpass, NR, EQ, Gate &amp; RX-Gain ab.
+          </div>
+        </div>
+
+        <div class="dsp-controls-wrap" id="dsp-controls-wrap">
+          <!-- RX-DSP (aufklappbar) -->
+          <details class="dsp-group" open>
+            <summary class="dsp-group-summary">RX-DSP (Empfangs-Aufbereitung)</summary>
+            <div class="dsp-group-body">
+              <div class="dsp-toggles-grid">
+                <label class="check-inline"><input type="checkbox" id="dsp-rx-bandpass" checked /> <span id="dsp-rx-bandpass-label">Bandpass &amp; CTCSS (290–3000 Hz)</span></label>
+                <label class="check-inline"><input type="checkbox" id="dsp-rx-declicker" /> De-Clicker (Knackser)</label>
+                <label class="check-inline"><input type="checkbox" id="dsp-rx-autonotch" /> Auto-Notch (ANF / Pfeifen)</label>
+                <label class="check-inline"><input type="checkbox" id="dsp-rx-agc" checked /> RX-AGC (Pegelausgleich)</label>
+                <label class="check-inline"><input type="checkbox" id="dsp-rx-gate" /> Soft Noise Gate</label>
+              </div>
+
+              <!-- Rauschunterdrueckung (NR) -->
+              <div class="dsp-nr-row">
+                <div class="param-group">
+                  <span class="param-label">Rauschunterdrückung (NR)</span>
+                  <div class="seg-group seg-2" id="dsp-nr-mode-group">
+                    <button type="button" class="seg-btn active" data-nr-mode="spectral">Spektral</button>
+                    <button type="button" class="seg-btn" data-nr-mode="rnnoise">RNNoise</button>
+                  </div>
+                  <small class="dsp-hint hidden" id="dsp-rnnoise-hint">RNNoise nicht installiert → automatischer Fallback auf Spektral</small>
+                </div>
+                <div class="slider-control">
+                  <div class="slider-header">
+                    <label for="dsp-rx-nr-strength">NR-Stärke</label>
+                    <strong class="mono" id="dsp-rx-nr-val">35 %</strong>
+                  </div>
+                  <input type="range" id="dsp-rx-nr-strength" min="0" max="100" step="5" value="35" />
+                </div>
+              </div>
+
+              <!-- 3-Band-Sprach-EQ -->
+              <div class="dsp-eq-grid">
+                <div class="slider-control">
+                  <div class="slider-header">
+                    <label for="dsp-eq-low">Tiefen (~350 Hz)</label>
+                    <strong class="mono" id="dsp-eq-low-val">0.0 dB</strong>
+                  </div>
+                  <input type="range" id="dsp-eq-low" min="-12" max="12" step="0.5" value="0" />
+                </div>
+                <div class="slider-control">
+                  <div class="slider-header">
+                    <label for="dsp-eq-mid">Präsenz (~2,2 kHz)</label>
+                    <strong class="mono" id="dsp-eq-mid-val">0.0 dB</strong>
+                  </div>
+                  <input type="range" id="dsp-eq-mid" min="-12" max="12" step="0.5" value="0" />
+                </div>
+                <div class="slider-control">
+                  <div class="slider-header">
+                    <label for="dsp-eq-high">Höhen (~3,2 kHz)</label>
+                    <strong class="mono" id="dsp-eq-high-val">0.0 dB</strong>
+                  </div>
+                  <input type="range" id="dsp-eq-high" min="-12" max="12" step="0.5" value="0" />
+                </div>
+              </div>
+
+              <!-- Soft Noise Gate Feinregler -->
+              <div class="sliders-grid dsp-gate-grid" id="dsp-gate-params">
+                <div class="slider-control">
+                  <div class="slider-header">
+                    <label for="dsp-gate-thresh">Gate-Schwelle</label>
+                    <strong class="mono" id="dsp-gate-thresh-val">-45 dBFS</strong>
+                  </div>
+                  <input type="range" id="dsp-gate-thresh" min="-65" max="-20" step="1" value="-45" />
+                </div>
+                <div class="slider-control">
+                  <div class="slider-header">
+                    <label for="dsp-gate-atten">Gate-Absenkung</label>
+                    <strong class="mono" id="dsp-gate-atten-val">-18 dB</strong>
+                  </div>
+                  <input type="range" id="dsp-gate-atten" min="-24" max="-12" step="1" value="-18" />
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- TX-DSP (aufklappbar) -->
+          <details class="dsp-group">
+            <summary class="dsp-group-summary">TX-DSP (Mikrofon-Sprachprozessor)</summary>
+            <div class="dsp-group-body">
+              <label class="check-inline">
+                <input type="checkbox" id="dsp-tx-hp" checked /> TX-Hochpass (150 Hz gegen Brummen &amp; Pop-Laute)
+              </label>
+
+              <div class="sliders-grid cal-gain-grid">
+                <div class="slider-control">
+                  <div class="slider-header">
+                    <label for="dsp-tx-comp">TX-Kompressor (Sprachprozessor)</label>
+                    <strong class="mono" id="dsp-tx-comp-val">35 %</strong>
+                  </div>
+                  <input type="range" id="dsp-tx-comp" min="0" max="100" step="5" value="35" />
+                </div>
+                <div class="slider-control">
+                  <div class="slider-header">
+                    <label for="dsp-tx-pres">TX-Präsenz (~2 kHz)</label>
+                    <strong class="mono" id="dsp-tx-pres-val">+2.0 dB</strong>
+                  </div>
+                  <input type="range" id="dsp-tx-pres" min="0" max="6" step="0.5" value="2" />
+                </div>
+              </div>
+              <small class="dsp-hint">Wirkt nur auf das Browser-Mikrofon (TX-Sinuston-Generator bleibt unberührt).</small>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- 4. Lokaler 5-Sekunden-Mic-Check (rein lokal im Browser, keine PTT) -->
+      <section class="cal-section">
+        <div class="cal-section-header">
+          <span class="cal-section-title">4. 🎙️ Mic-Check (5 s, lokal)</span>
+          <span class="badge badge-info">Kein HF / PTT gesperrt</span>
+        </div>
+
+        <div class="cal-mc-meter">
+          <div class="meter-label-row">
+            <span id="mc-status-text">Bereit für lokale 5-Sekunden-Sprachprobe</span>
+            <span class="mono">Peak: <strong id="mc-peak-db">-96.0 dBFS</strong> · <strong id="mc-countdown">5.0 s</strong></span>
+          </div>
+          <div class="tx-bar-track">
+            <div class="tx-bar-fill" id="mc-vu-bar"></div>
+          </div>
+          <div class="tot-bar-track">
+            <div class="mc-progress-fill" id="mc-countdown-bar"></div>
+          </div>
+        </div>
+
+        <div class="cal-mc-buttons">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-mc-record">Aufnahme starten (5 s)</button>
+          <button type="button" class="btn btn-sm" id="btn-mc-stop" disabled>Stopp</button>
+          <button type="button" class="btn btn-sm" id="btn-mc-replay" disabled>Nochmal abspielen</button>
+        </div>
+        <audio id="cal-miccheck-audio" playsinline></audio>
+      </section>
+
+      <!-- 5. TX-Einpegel-Generator -->
+      <section class="cal-section">
+        <div class="cal-section-header">
+          <span class="cal-section-title">5. TX-Sinuston-Generator (Sende-Kalibrierung)</span>
+          <span class="badge badge-info">Mikrofon im Test stumm</span>
+        </div>
+
+        <div class="cal-tx-controls">
+          <div class="param-group">
+            <span class="param-label">Testton-Frequenz</span>
+            <div class="seg-group seg-2" id="cal-freq-group">
+              <button type="button" class="seg-btn active" data-cal-freq="1000">1000 Hz</button>
+              <button type="button" class="seg-btn" data-cal-freq="1500">1500 Hz</button>
+            </div>
+          </div>
+
+          <div class="slider-control">
+            <div class="slider-header">
+              <label for="cal-tx-level">TX-Ausgangspegel (Standard: -20 dBFS)</label>
+              <strong class="mono" id="cal-tx-level-val">-20.0 dBFS</strong>
+            </div>
+            <input type="range" id="cal-tx-level" min="-40" max="0" step="0.5" value="-20" />
+          </div>
+        </div>
+
+        <div class="cal-tx-status" id="cal-tx-status-box">
+          <div class="cal-tx-status-row">
+            <span id="cal-tx-status-text">Generator inaktiv (Normalbetrieb)</span>
+            <strong class="mono" id="cal-countdown">PTT-Limit: 10 s</strong>
+          </div>
+          <div class="tot-bar-track">
+            <div class="tot-bar-fill" id="cal-countdown-bar"></div>
+          </div>
+        </div>
+
+        <div class="cal-tx-buttons">
+          <button type="button" class="btn" id="btn-cal-tone-only">
+            Nur Ton (ohne PTT)
+          </button>
+          <button type="button" class="btn btn-danger" id="btn-cal-tone-ptt">
+            Testton + PTT (10 s)
+          </button>
+          <button type="button" class="btn btn-primary" id="btn-cal-stop" disabled>
+            Stopp
+          </button>
+          <button type="button" class="btn btn-emergency-sm" id="btn-cal-emergency">
+            NOT-AUS
+          </button>
+        </div>
+
+        <p class="cal-safety-note">
+          Sicherheit: Im Modus „Testton + PTT“ schalten PTT und Sinuston nach <strong>10 Sekunden</strong>, beim Schließen dieses Fensters oder bei Verbindungsabbruch automatisch ab. Vor dem ersten Sendetest Trimmpoti <code>P1</code> auf 10–20 % stellen und an Dummy Load testen.
+        </p>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL: GERAETEPROFILE (DIGI-RIG HAL) ==================== -->
+  <dialog class="modal modal-wide" id="modal-profiles">
+    <div class="modal-form">
+      <div class="modal-header">
+        <h3>⚙️ Geräteprofile &amp; Hardware-Konfiguration</h3>
+        <button type="button" class="btn btn-icon" data-close-modal="modal-profiles" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="profiles-toolbar">
+        <span class="dsp-hint" id="profiles-probe-summary">Scanne Hardware…</span>
+        <div class="profiles-toolbar-btns">
+          <button type="button" class="btn btn-sm" id="btn-probe-refresh">🔄 Hardware scannen</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-profile-new">+ Neues Profil</button>
+        </div>
+      </div>
+
+      <div class="profiles-list" id="profiles-list"></div>
+
+      <form class="cal-section" id="form-profile">
+        <div class="cal-section-header">
+          <span class="cal-section-title" id="profile-form-title">Profil bearbeiten</span>
+          <select id="prof-preset-select" class="select select-sm prof-preset-select" aria-label="Geräte-Vorlage laden">
+            <option value="">Vorlage laden…</option>
+          </select>
+        </div>
+
+        <div class="profile-test-bar" id="profile-hw-test-bar">
+          <div class="profile-test-actions">
+            <button type="button" class="btn btn-sm" id="btn-profile-test-cat">🔌 CAT testen</button>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-profile-test-ptt">🔴 PTT-Kurztest (200 ms)</button>
+          </div>
+          <div class="profile-test-status" id="profile-test-status">Bereit für Hardware-Test des aktiven Profils.</div>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Profilname *</span>
+            <input type="text" id="prof-name" class="input" required maxlength="80" placeholder="z. B. Icom IC-7300 (Digirig)" />
+          </label>
+          <label class="field">
+            <span>Beschreibung</span>
+            <input type="text" id="prof-desc" class="input" maxlength="250" placeholder="Optionales Setup-Label" />
+          </label>
+        </div>
+
+        <!-- CAT -->
+        <div class="profile-subblock">
+          <div class="profile-subblock-title">1. CAT-Steuerung</div>
+          <div class="form-grid">
+            <label class="field">
+              <span>CAT-Treiber</span>
+              <select id="prof-cat-driver" class="select">
+                <option value="rt95_micbus">rt95_micbus (Retevis RT95 / AT-778UV)</option>
+                <option value="hamlib">hamlib (rigctld TCP)</option>
+                <option value="icom_civ">icom_civ (Icom CI-V Direkt + HF-Spektrum)</option>
+                <option value="none">none (Kein CAT — Audio + PTT)</option>
+              </select>
+            </label>
+            <div class="dsp-hint hidden" id="prof-cat-none-hint">Reiner Audio+PTT-Modus (z. B. Handfunkgerät ohne serielle Steuerung).</div>
+          </div>
+
+          <div class="form-grid" id="prof-cat-serial-fields">
+            <label class="field">
+              <span>Erkannter Serial-Port</span>
+              <select id="prof-cat-port-select" class="select"></select>
+            </label>
+            <label class="field">
+              <span>Serial-Port Pfad</span>
+              <input type="text" id="prof-cat-port" class="input mono" placeholder="/dev/ttyUSB0 oder COM3" />
+            </label>
+          </div>
+
+          <div class="form-grid hidden" id="prof-cat-hamlib-fields">
+            <label class="field">
+              <span>rigctld Host</span>
+              <input type="text" id="prof-cat-host" class="input mono" value="127.0.0.1" />
+            </label>
+            <label class="field">
+              <span>rigctld TCP-Port</span>
+              <input type="number" id="prof-cat-tcp-port" class="input mono" value="4532" min="1" max="65535" />
+            </label>
+            <label class="field">
+              <span>Hamlib Rig-Modell (optional)</span>
+              <input type="number" id="prof-cat-model" class="input mono" placeholder="z. B. 3073 (IC-7300)" />
+            </label>
+            <label class="field">
+              <span>Baudrate</span>
+              <input type="number" id="prof-cat-baud" class="input mono" value="9600" min="1200" max="921600" />
+            </label>
+          </div>
+
+          <div class="form-grid hidden" id="prof-cat-civ-fields">
+            <label class="field">
+              <span>CI-V Baudrate (IC-7300 Standard: 115200)</span>
+              <input type="number" id="prof-cat-civ-baud" class="input mono" value="115200" min="1200" max="921600" />
+            </label>
+            <label class="field">
+              <span>CI-V Adresse (Hex, z. B. 0x94 = IC-7300, 0xA4 = IC-705)</span>
+              <input type="text" id="prof-cat-civ-addr" class="input mono" value="0x94" />
+            </label>
+            <label class="check-inline">
+              <input type="checkbox" id="prof-cat-scope-enabled" checked /> Spectrum-Scope Datenausgabe aktivieren (0x27)
+            </label>
+          </div>
+        </div>
+
+        <!-- PTT -->
+        <div class="profile-subblock">
+          <div class="profile-subblock-title">2. PTT-Steuerung (gesichert durch zentralen OS-Watchdog)</div>
+          <div class="form-grid">
+            <label class="field">
+              <span>PTT-Treiber</span>
+              <select id="prof-ptt-driver" class="select">
+                <option value="rpi_gpio">rpi_gpio (Raspberry Pi Optokoppler)</option>
+                <option value="cat">cat (über aktives CAT-Backend)</option>
+                <option value="serial_rts">serial_rts (USB-Serial RTS / Digirig)</option>
+                <option value="serial_dtr">serial_dtr (USB-Serial DTR)</option>
+                <option value="cm108_hid">cm108_hid (CM108 / AIOC USB-HID)</option>
+                <option value="vox">vox (SignaLink USB / Audio-VOX, keine PTT-Leitung)</option>
+                <option value="mock">mock (Testbetrieb ohne Hardware)</option>
+              </select>
+            </label>
+            <label class="check-inline hidden" id="prof-ptt-invert-wrap">
+              <input type="checkbox" id="prof-ptt-invert" /> Pegel invertieren (Active-Low)
+            </label>
+          </div>
+
+          <div class="form-grid hidden" id="prof-ptt-gpio-fields">
+            <label class="field">
+              <span>GPIO-Chip</span>
+              <input type="text" id="prof-ptt-chip" class="input mono" value="/dev/gpiochip0" />
+            </label>
+            <label class="field">
+              <span>PTT / UP / DOWN Pins</span>
+              <div class="inline-pair">
+                <input type="number" id="prof-ptt-pin" class="input mono" value="17" min="0" max="27" title="PTT Pin" />
+                <input type="number" id="prof-ptt-up-pin" class="input mono" value="27" min="0" max="27" title="UP Pin" />
+                <input type="number" id="prof-ptt-down-pin" class="input mono" value="22" min="0" max="27" title="DOWN Pin" />
+              </div>
+            </label>
+            <label class="field">
+              <span>UP/DOWN Impulsdauer (ms)</span>
+              <input type="number" id="prof-ptt-pulse" class="input mono" value="120" min="50" max="500" />
+            </label>
+          </div>
+
+          <div class="form-grid hidden" id="prof-ptt-serial-fields">
+            <label class="field">
+              <span>Erkannter Serial-Port</span>
+              <select id="prof-ptt-port-select" class="select"></select>
+            </label>
+            <label class="field">
+              <span>PTT Serial-Port Pfad</span>
+              <input type="text" id="prof-ptt-port" class="input mono" placeholder="/dev/serial/by-id/... oder COM4" />
+            </label>
+          </div>
+
+          <div class="form-grid hidden" id="prof-ptt-cm108-fields">
+            <label class="field">
+              <span>CM108 GPIO-Pin (1–4, Standard: 3)</span>
+              <input type="number" id="prof-ptt-cm108-pin" class="input mono" value="3" min="1" max="4" />
+            </label>
+            <label class="field">
+              <span>USB VID / PID (Hex)</span>
+              <div class="inline-pair">
+                <input type="text" id="prof-ptt-vid" class="input mono" value="0x0D8C" />
+                <input type="text" id="prof-ptt-pid" class="input mono" value="0x000C" />
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- COS -->
+        <div class="profile-subblock">
+          <div class="profile-subblock-title">3. COS / Squelch-Erkennung</div>
+          <div class="form-grid">
+            <label class="field">
+              <span>COS-Treiber</span>
+              <select id="prof-cos-driver" class="select">
+                <option value="cat_poll">cat_poll (CAT-Statusabfrage)</option>
+                <option value="audio_level">audio_level (Software-Squelch)</option>
+                <option value="serial_cts">serial_cts (USB-Serial CTS)</option>
+                <option value="rpi_gpio">rpi_gpio (Raspberry Pi GPIO)</option>
+                <option value="none">none (Deaktiviert)</option>
+              </select>
+            </label>
+            <label class="check-inline hidden" id="prof-cos-invert-wrap">
+              <input type="checkbox" id="prof-cos-invert" /> Signal invertieren
+            </label>
+          </div>
+
+          <div class="form-grid hidden" id="prof-cos-gpio-fields">
+            <label class="field">
+              <span>GPIO-Chip</span>
+              <input type="text" id="prof-cos-chip" class="input mono" value="/dev/gpiochip0" />
+            </label>
+            <label class="field">
+              <span>COS GPIO-Pin</span>
+              <input type="number" id="prof-cos-pin" class="input mono" value="23" min="0" max="27" />
+            </label>
+          </div>
+
+          <div class="form-grid hidden" id="prof-cos-serial-fields">
+            <label class="field">
+              <span>Erkannter Serial-Port</span>
+              <select id="prof-cos-port-select" class="select"></select>
+            </label>
+            <label class="field">
+              <span>COS Serial-Port Pfad</span>
+              <input type="text" id="prof-cos-port" class="input mono" placeholder="/dev/ttyUSB0" />
+            </label>
+          </div>
+
+          <div class="form-grid hidden" id="prof-cos-audio-fields">
+            <label class="field">
+              <span>Software-Squelch Schwelle (dBFS)</span>
+              <input type="number" id="prof-cos-thresh" class="input mono" value="-40" min="-80" max="-5" step="1" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Audio -->
+        <div class="profile-subblock">
+          <div class="profile-subblock-title">4. Audio-Routing &amp; Profil-Defaults</div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Audio-Eingang (RX)</span>
+              <select id="prof-audio-in" class="select"></select>
+            </label>
+            <label class="field">
+              <span>Audio-Ausgang (TX)</span>
+              <select id="prof-audio-out" class="select"></select>
+            </label>
+            <label class="field">
+              <span>Kanalwahl</span>
+              <select id="prof-audio-ch" class="select">
+                <option value="mono">Mono (Standard)</option>
+                <option value="left">Nur Links (L)</option>
+                <option value="right">Nur Rechts (R)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Sample-Rate (Hz)</span>
+              <select id="prof-audio-sr" class="select">
+                <option value="48000">48000 Hz</option>
+                <option value="44100">44100 Hz</option>
+                <option value="16000">16000 Hz</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Standard RX-Gain / TX-Gain (dB)</span>
+              <div class="inline-pair">
+                <input type="number" id="prof-audio-rxgain" class="input mono" value="0" min="-24" max="12" step="0.5" title="RX Gain dB" />
+                <input type="number" id="prof-audio-txgain" class="input mono" value="0" min="-30" max="12" step="0.5" title="TX Gain dB" />
+              </div>
+            </label>
+            <label class="field">
+              <span>Standard-DSP-Profil</span>
+              <select id="prof-audio-dsp" class="select">
+                <option value="voice">🗣️ Sprache</option>
+                <option value="digimodes">📡 Digimodes (DSP-Bypass)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <!-- Capabilities -->
+        <div class="profile-subblock">
+          <div class="profile-subblock-title">5. Gerätefähigkeiten (Capabilities — steuern die Web-UI)</div>
+          <div class="dsp-hint mono" id="prof-caps-meta">Modes: FM, NFM · Bänder: 2 Bandbereich(e)</div>
+          <div class="dsp-toggles-grid">
+            <label class="check-inline"><input type="checkbox" id="cap-vfo-tune" checked /> VFO-Frequenzsteuerung</label>
+            <label class="check-inline"><input type="checkbox" id="cap-dual-vfo" checked /> Dual-VFO (A/B)</label>
+            <label class="check-inline"><input type="checkbox" id="cap-ctcss" checked /> CTCSS / DCS Subtöne</label>
+            <label class="check-inline"><input type="checkbox" id="cap-power" checked /> Sendeleistung (Low/Mid/High)</label>
+            <label class="check-inline"><input type="checkbox" id="cap-up-down" checked /> UP/DOWN GPIO-Impulse</label>
+            <label class="check-inline"><input type="checkbox" id="cap-offset" checked /> Relais-Ablage (Offset)</label>
+            <label class="check-inline"><input type="checkbox" id="cap-bandwidth" checked /> Bandbreite</label>
+            <label class="check-inline"><input type="checkbox" id="cap-volume" checked /> Rig-Lautstärke</label>
+            <label class="check-inline"><input type="checkbox" id="cap-squelch" checked /> Rig-Squelch</label>
+            <label class="check-inline"><input type="checkbox" id="cap-s-meter" /> Hardware-S-Meter</label>
+            <label class="check-inline"><input type="checkbox" id="cap-atu" /> Antennentuner (ATU)</label>
+            <label class="check-inline"><input type="checkbox" id="cap-rx-filter" /> RX-Filterbreite (Passband)</label>
+            <label class="check-inline"><input type="checkbox" id="cap-rf-power" /> RF-Power Slider (%)</label>
+            <label class="check-inline"><input type="checkbox" id="cap-preamp-att" /> Preamp / ATT</label>
+            <label class="check-inline"><input type="checkbox" id="cap-nb-nr" /> Transceiver NB / NR</label>
+            <label class="check-inline"><input type="checkbox" id="cap-split" /> VFO A↔B / A=B / Split</label>
+            <label class="check-inline"><input type="checkbox" id="cap-swr" /> TX SWR-Anzeige</label>
+            <label class="check-inline"><input type="checkbox" id="cap-rf-spectrum" /> HF-Panadapter &amp; Spektrum (CI-V 0x27)</label>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn" data-close-modal="modal-profiles">Schließen</button>
+          <button type="submit" class="btn btn-primary">Profil speichern</button>
+        </div>
+      </form>
+    </div>
   </dialog>
 
   <!-- ==================== MODAL: AUTH TOKEN ==================== -->

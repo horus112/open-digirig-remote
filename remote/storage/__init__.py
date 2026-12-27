@@ -1,5 +1,12 @@
 """Persistent SQLite storage for repeater and memory channels."""
 
+from remote.storage.audio_settings import (
+    AudioDspSettings,
+    AudioProfileSettings,
+    AudioSettingsStore,
+    default_dsp,
+    default_profile,
+)
 from remote.storage.database import Database
 from remote.storage.models import (
     Channel,
@@ -11,6 +18,9 @@ from remote.storage.models import (
 from remote.storage.repository import ChannelRepository
 
 __all__ = [
+    "AudioDspSettings",
+    "AudioProfileSettings",
+    "AudioSettingsStore",
     "Channel",
     "ChannelCreate",
     "ChannelImportRequest",
@@ -18,4 +28,6 @@ __all__ = [
     "ChannelRepository",
     "ChannelUpdate",
     "Database",
+    "default_dsp",
+    "default_profile",
 ]

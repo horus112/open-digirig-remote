@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
@@ -36,20 +36,30 @@ def _import_sounddevice() -> Any:
 
 
 def _resolve_device(sd: Any, selector: str | None, *, is_input: bool) -> int | str | None:
-    """Resolve an audio device selector by integer index or case-insensitive substring."""
+    """Resolve an audio device selector by exact name, substring, or legacy integer index."""
     if selector is None:
         return None
     text = selector.strip()
     if not text:
         return None
-    if text.isdigit():
-        return int(text)
 
     channel_key = "max_input_channels" if is_input else "max_output_channels"
+    devices = list(sd.query_devices())
     needle = text.lower()
-    for idx, dev in enumerate(sd.query_devices()):
+
+    # 1. Prefer exact stable device name match over index or partial match
+    for idx, dev in enumerate(devices):
+        if int(dev.get(channel_key, 0)) > 0 and str(dev.get("name", "")).strip().lower() == needle:
+            return idx
+
+    # 2. Case-insensitive substring match on device name
+    for idx, dev in enumerate(devices):
         if int(dev.get(channel_key, 0)) > 0 and needle in str(dev.get("name", "")).lower():
             return idx
+
+    # 3. Fallback to numeric index for backwards compatibility
+    if text.isdigit():
+        return int(text)
     return text
 
 
@@ -65,11 +75,15 @@ class AudioReal(AudioHAL):
         output_device: str | None = None,
         sample_rate: int = 48000,
         frame_ms: int = 20,
+        channel_mode: Literal["mono", "left", "right"] = "mono",
     ) -> None:
         self._input_device = input_device or None
         self._output_device = output_device or None
         self.sample_rate = sample_rate
         self.frame_ms = frame_ms
+        self._channel_mode: Literal["mono", "left", "right"] = (
+            channel_mode if channel_mode in ("mono", "left", "right") else "mono"
+        )
 
         self._lock = threading.RLock()
         self._rx_level = AudioLevel()
@@ -77,6 +91,27 @@ class AudioReal(AudioHAL):
         self._rx_stream: Any = None
         self._tx_stream: Any = None
         self._rx_callback: RxFrameCallback | None = None
+        self._null_tx = (output_device or "").strip().lower() == "null"
+
+    def _extract_rx_channel(self, arr: np.ndarray) -> np.ndarray:
+        if arr.ndim == 2 and arr.shape[1] > 1:
+            if self._channel_mode == "left":
+                return np.ascontiguousarray(arr[:, 0], dtype="<i2")
+            if self._channel_mode == "right":
+                return np.ascontiguousarray(arr[:, 1], dtype="<i2")
+            return np.round(arr.astype(np.float64).mean(axis=1)).astype("<i2")
+        return arr.reshape(-1)
+
+    def _format_tx_frame(self, pcm_int16: bytes) -> bytes:
+        if self._channel_mode == "mono":
+            return pcm_int16
+        mono = np.frombuffer(pcm_int16, dtype="<i2")
+        stereo = np.zeros((mono.size, 2), dtype="<i2")
+        if self._channel_mode == "left":
+            stereo[:, 0] = mono
+        else:
+            stereo[:, 1] = mono
+        return stereo.tobytes()
 
     def start_rx(self, callback: RxFrameCallback | None = None) -> None:
         sd = _import_sounddevice()
@@ -86,7 +121,9 @@ class AudioReal(AudioHAL):
                 return
 
             def _on_input(indata: np.ndarray, frames: int, time_info: Any, status: Any) -> None:
-                pcm = np.asarray(indata, dtype="<i2").tobytes()
+                arr = np.asarray(indata, dtype="<i2")
+                mono = self._extract_rx_channel(arr)
+                pcm = mono.tobytes()
                 level = compute_audio_level(pcm)
                 with self._lock:
                     self._rx_level = level
@@ -98,14 +135,27 @@ class AudioReal(AudioHAL):
                         logger.debug("RX audio callback raised an exception", exc_info=True)
 
             input_dev = _resolve_device(sd, self._input_device, is_input=True)
-            self._rx_stream = sd.InputStream(
-                device=input_dev,
-                samplerate=self.sample_rate,
-                channels=1,
-                dtype="int16",
-                blocksize=self.frame_samples,
-                callback=_on_input,
-            )
+            preferred_channels = 2 if self._channel_mode in ("left", "right") else 1
+            fallback_channels = 1 if preferred_channels == 2 else 2
+            try:
+                self._rx_stream = sd.InputStream(
+                    device=input_dev,
+                    samplerate=self.sample_rate,
+                    channels=preferred_channels,
+                    dtype="int16",
+                    blocksize=self.frame_samples,
+                    callback=_on_input,
+                )
+            except (sd.PortAudioError, ValueError, OSError):
+                # Fallback to alternate channel count (e.g. Windows WDM-KS Stereomix)
+                self._rx_stream = sd.InputStream(
+                    device=input_dev,
+                    samplerate=self.sample_rate,
+                    channels=fallback_channels,
+                    dtype="int16",
+                    blocksize=self.frame_samples,
+                    callback=_on_input,
+                )
             self._rx_stream.start()
 
     def stop_rx(self) -> None:
@@ -124,10 +174,11 @@ class AudioReal(AudioHAL):
         if self._tx_stream is None:
             sd = _import_sounddevice()
             output_dev = _resolve_device(sd, self._output_device, is_input=False)
+            tx_channels = 2 if self._channel_mode in ("left", "right") else 1
             self._tx_stream = sd.RawOutputStream(
                 device=output_dev,
                 samplerate=self.sample_rate,
-                channels=1,
+                channels=tx_channels,
                 dtype="int16",
                 blocksize=self.frame_samples,
             )
@@ -140,8 +191,11 @@ class AudioReal(AudioHAL):
         level = compute_audio_level(pcm_int16)
         with self._lock:
             self._tx_level = level
+            if self._null_tx:
+                return
             stream = self._ensure_tx_stream()
-        stream.write(pcm_int16)
+            out_bytes = self._format_tx_frame(pcm_int16)
+        stream.write(out_bytes)
 
     def get_rx_level(self) -> AudioLevel:
         with self._lock:
