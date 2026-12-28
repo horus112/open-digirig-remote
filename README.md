@@ -2,6 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Project-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/horus112)
 
 **Universal, browser-based Digi-Rig & remote transceiver control** for Raspberry Pi, Linux, and Windows.
 
@@ -117,6 +118,10 @@ pytest -v
 ## License
 
 Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE) for details.
+
+## Support
+
+If you find **Open DigiRig Remote** useful, you can [support the project on Ko-fi](https://ko-fi.com/horus112).
 
 ---
 
