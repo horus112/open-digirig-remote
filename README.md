@@ -108,6 +108,7 @@ pytest -v
 |---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture, 4-subsystem HAL, fail-safe proxies, PTT watchdog, `rigctld` proxy, DSP & WebRTC pipeline |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Raspberry Pi & desktop setup, PipeWire/WASAPI audio sharing, `rigctld` integration, CM108/AIOC `udev` rules, systemd & HTTPS |
+| [`docs/rigs/icom-ic7300.md`](docs/rigs/icom-ic7300.md) | Step-by-step **Icom IC-7300** single-cable USB setup (exact CI-V/audio menu settings, 475-bin HF waterfall, ALC leveling & `rigctld` sharing) |
 | [`docs/HARDWARE.md`](docs/HARDWARE.md) | Galvanically isolated 1-cable RJ45 interface schematic, perfboard layout, BOM & commissioning guide for Retevis RT95 / AT-778UV |
 | [`deploy/`](deploy/) | Ready-to-use `systemd` service unit (`rt95-remote.service`) and `udev` rules (`99-rt95-cat.rules`) |
 
