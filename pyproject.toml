@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rt95-remote"
-version = "0.1.0"
+version = "1.0.1"
 description = "Remote control and bidirectional WebRTC audio server for Retevis RT95 / AnyTone AT-778UV on Raspberry Pi"
 readme = "docs/ARCHITECTURE.md"
 license = "GPL-3.0-or-later"

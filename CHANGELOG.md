@@ -5,6 +5,27 @@ All notable changes to **Open DigiRig Remote** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-29
+
+Safety-critical PTT reliability patch release plus Icom IC-7300 single-cable setup documentation.
+
+### Fixed (Safety-Critical)
+- **Icom CI-V Automatic Reconnect & Fail-Safe PTT-OFF (`remote/hal/icom_civ.py`):** Automatically detects broken/reset USB serial handles (e.g. Windows `ClearCommError` / `PermissionError 13` caused by RF-in-the-shack during TX), closes the dead handle, and reconnects every `0.4 s`. `set_cat_ptt(False)` now retries `0x1C 0x00 0x00` up to 3× and arms an automatic reconnect fail-safe that immediately sends `PTT OFF` twice (and re-enables the 475-bin HF spectrum scope) as soon as the COM port returns.
+- **No Stray DTR/RTS Pulse on Reconnect (`remote/hal/icom_civ.py`):** Explicitly pre-clears `dtr=False` and `rts=False` prior to `Serial.open()` so reconnecting CP210x never pulses hardware lines.
+- **Visible CAT PTT-OFF Error Logging (`remote/hal/backends.py`):** `CatPttBackend.set_ptt(False)` now logs a warning on failure instead of silently suppressing exceptions.
+- **Hardened Mobile/Desktop Touch PTT Release (`remote/web/js/app.js`):** Added global `window` listeners (`pointerup`, `pointercancel`, `touchend`, `touchcancel`) plus an automatic 300 ms `ptt.release` safety retry so iOS Safari or sliding off the PTT button cannot leave heartbeats running.
+- **Regression Test (`tests/test_icom_civ.py`):** Added `test_icom_civ_auto_reconnects_and_sends_ptt_off_after_serial_drop` simulating a mid-TX `ClearCommError` drop and verifying immediate unkeying on reconnect.
+
+### Added
+- **Icom IC-7300 Setup Guide (`docs/rigs/icom-ic7300.md`):** Step-by-step single-cable USB setup covering exact IC-7300 CI-V and audio menu settings (`CI-V USB Port = Unlink from [REMOTE]`, `115200` baud, `CI-V Transceive = ON`, `CI-V USB Echo Back = OFF`, `DATA MOD`, `DATA OFF MOD`, `USB SEND = OFF`), ALC/RX audio leveling, `rigctld` sharing with WSJT-X/FLDIGI, and troubleshooting (linked in `README.md`).
+- **Project Funding Configuration (`.github/FUNDING.yml`, `README.md`):** Added GitHub Sponsor configuration (`ko_fi: horus112`) and Ko-fi support link/badge.
+
+### Changed
+- Synchronized package and FastAPI version metadata (`pyproject.toml`, `remote/__init__.py`) to `1.0.1`.
+- Added `website/` to `.gitignore`.
+
+---
+
 ## [1.0.0] - 2026-12-27
 
 Initial public release of **Open DigiRig Remote** — a universal, browser-based Digi-Rig and remote transceiver control platform for Raspberry Pi, Linux, and Windows under GNU GPLv3.
