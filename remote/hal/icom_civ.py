@@ -425,6 +425,7 @@ class IcomCivCatBackend(CatBackend):
         max_scope_fps: float = 12.0,
         model_name: str = "Icom CI-V Transceiver",
         serial_factory: Callable[..., Any] | None = None,
+        reconnect_interval_s: float = 0.4,
     ) -> None:
         self._port = serial_port
         self._baudrate = int(baudrate)
@@ -435,11 +436,14 @@ class IcomCivCatBackend(CatBackend):
         self._min_scope_interval_s = 1.0 / max(1.0, min(15.0, float(max_scope_fps)))
         self._model = model_name
         self._serial_factory = serial_factory
+        self._reconnect_interval_s = max(0.02, float(reconnect_interval_s))
 
         self._lock = threading.RLock()
         self._cmd_lock = threading.Lock()
         self._ser: Any = None
         self._connected = False
+        self._serial_broken = False
+        self._pending_ptt_off = False
         self._stop_event = threading.Event()
         self._reader_thread: threading.Thread | None = None
         self._resp_queue: queue.Queue[tuple[int, bytes]] = queue.Queue(maxsize=64)
@@ -493,16 +497,97 @@ class IcomCivCatBackend(CatBackend):
             )
         import serial  # type: ignore[import-untyped]
 
-        return serial.Serial(
-            port=self._port,
-            baudrate=self._baudrate,
-            bytesize=serial.EIGHTBITS,
-            parity=serial.PARITY_NONE,
-            stopbits=serial.STOPBITS_ONE,
-            timeout=0.05,
-            rtscts=False,
-            dsrdtr=False,
-        )
+        # Pre-clear DTR/RTS before open() so reconnecting never pulses USB SEND on Windows CP210x
+        ser = serial.Serial()
+        ser.port = self._port
+        ser.baudrate = self._baudrate
+        ser.bytesize = serial.EIGHTBITS
+        ser.parity = serial.PARITY_NONE
+        ser.stopbits = serial.STOPBITS_ONE
+        ser.timeout = 0.05
+        ser.rtscts = False
+        ser.dsrdtr = False
+        ser.dtr = False
+        ser.rts = False
+        ser.open()
+        return ser
+
+    def _invalidate_serial(self, reason: str) -> None:
+        """Close a broken/disconnected serial handle (e.g. Windows ClearCommError after RF reset)."""
+        with self._lock:
+            was_broken = self._serial_broken
+            ser = self._ser
+            self._ser = None
+            self._serial_broken = True
+            self._consecutive_failures += 1
+            self._last_error = reason
+        if ser is not None:
+            with contextlib.suppress(Exception):
+                ser.close()
+        if not was_broken:
+            logger.warning(
+                "Icom CI-V serial link lost on %s (%s) — scheduling auto-reconnect",
+                self._port,
+                reason,
+            )
+
+    def _try_reconnect_serial(self) -> bool:
+        """Attempt to reopen the serial port after a USB/RF drop and flush fail-safe PTT OFF."""
+        with self._lock:
+            if not self._connected or self._stop_event.is_set():
+                return False
+            if self._ser is not None and not self._serial_broken:
+                return True
+            old_ser = self._ser
+            self._ser = None
+
+        if old_ser is not None:
+            with contextlib.suppress(Exception):
+                old_ser.close()
+
+        try:
+            new_ser = self._open_serial()
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                self._consecutive_failures += 1
+                self._last_error = str(exc)
+            return False
+
+        with self._lock:
+            if not self._connected or self._stop_event.is_set():
+                with contextlib.suppress(Exception):
+                    new_ser.close()
+                return False
+            self._ser = new_ser
+            self._serial_broken = False
+            self._consecutive_failures = 0
+            self._last_error = None
+            self._assembler.reset()
+            need_ptt_off = self._pending_ptt_off or not self._ptt_active
+            scope_on = self._scope_enabled
+
+        logger.info("Icom CI-V serial link reconnected on %s", self._port)
+
+        # Fail-safe: immediately unkey transceiver on reconnect if PTT should be OFF
+        if need_ptt_off:
+            ptt_off_frame = build_civ_frame(self._civ_addr, self._ctrl_addr, 0x1C, b"\x00\x00")
+            try:
+                with self._cmd_lock:
+                    new_ser.write(ptt_off_frame)
+                    time.sleep(0.05)
+                    new_ser.write(ptt_off_frame)
+                with self._lock:
+                    self._pending_ptt_off = False
+                logger.warning("Sent fail-safe CI-V PTT OFF immediately after %s reconnect", self._port)
+            except Exception as exc:  # noqa: BLE001
+                self._invalidate_serial(str(exc))
+                return False
+
+        if scope_on:
+            with contextlib.suppress(Exception), self._cmd_lock:
+                new_ser.write(build_civ_frame(self._civ_addr, self._ctrl_addr, 0x27, b"\x10\x01"))
+                new_ser.write(build_civ_frame(self._civ_addr, self._ctrl_addr, 0x27, b"\x11\x01"))
+        return True
 
     def connect(self) -> None:
         with self._lock:
@@ -517,6 +602,8 @@ class IcomCivCatBackend(CatBackend):
                 raise RadioError(f"Icom CI-V Port '{self._port}' konnte nicht geöffnet werden: {exc}") from exc
 
             self._stop_event.clear()
+            self._serial_broken = False
+            self._pending_ptt_off = False
             self._connected = True
             self._reader_thread = threading.Thread(
                 target=self._reader_loop,
@@ -546,7 +633,9 @@ class IcomCivCatBackend(CatBackend):
                     with contextlib.suppress(Exception):
                         self._ser.write(build_civ_frame(self._civ_addr, self._ctrl_addr, 0x27, b"\x11\x00"))
             self._ptt_active = False
+            self._pending_ptt_off = False
             self._connected = False
+            self._serial_broken = False
             self._stop_event.set()
             ser = self._ser
             self._ser = None
@@ -564,15 +653,20 @@ class IcomCivCatBackend(CatBackend):
         while not self._stop_event.is_set():
             ser = self._ser
             if ser is None:
-                break
+                if not self._connected:
+                    break
+                if self._stop_event.wait(self._reconnect_interval_s):
+                    break
+                self._try_reconnect_serial()
+                buf.clear()
+                continue
             try:
                 waiting = getattr(ser, "in_waiting", 0)
                 chunk = ser.read(max(1, min(2048, waiting or 64)))
             except Exception as exc:  # noqa: BLE001
                 if not self._stop_event.is_set():
-                    self._consecutive_failures += 1
-                    self._last_error = str(exc)
-                time.sleep(0.05)
+                    self._invalidate_serial(str(exc))
+                    buf.clear()
                 continue
 
             if not chunk:
@@ -621,12 +715,24 @@ class IcomCivCatBackend(CatBackend):
             with contextlib.suppress(queue.Full):
                 self._resp_queue.put_nowait((cmd, data))
 
-    def _transact(self, cmd: int, payload: bytes = b"", *, expect_cmd: int | None = None) -> tuple[int, bytes]:
+    def _transact(
+        self,
+        cmd: int,
+        payload: bytes = b"",
+        *,
+        expect_cmd: int | None = None,
+        timeout_s: float | None = None,
+    ) -> tuple[int, bytes]:
         """Send one CI-V command and wait for matching response or ACK/NAK."""
-        if not self._connected or self._ser is None:
+        if not self._connected:
             raise RadioError("Icom CI-V ist nicht verbunden.")
+        if self._ser is None and not self._try_reconnect_serial():
+            raise RadioError(f"Icom CI-V Port '{self._port}' getrennt (Warte auf Reconnect).")
 
         with self._cmd_lock:
+            ser = self._ser
+            if ser is None:
+                raise RadioError(f"Icom CI-V Port '{self._port}' ist derzeit nicht verfügbar.")
             # Drain stale responses
             while True:
                 try:
@@ -636,13 +742,12 @@ class IcomCivCatBackend(CatBackend):
 
             frame = build_civ_frame(self._civ_addr, self._ctrl_addr, cmd, payload)
             try:
-                self._ser.write(frame)
+                ser.write(frame)
             except Exception as exc:
-                self._consecutive_failures += 1
-                self._last_error = str(exc)
+                self._invalidate_serial(str(exc))
                 raise RadioError(f"CI-V Schreibfehler: {exc}") from exc
 
-            deadline = time.monotonic() + self._timeout_s
+            deadline = time.monotonic() + (self._timeout_s if timeout_s is None else float(timeout_s))
             want = cmd if expect_cmd is None else expect_cmd
             while True:
                 rem = deadline - time.monotonic()
@@ -778,8 +883,40 @@ class IcomCivCatBackend(CatBackend):
         self._passband_hz = pb
 
     def set_cat_ptt(self, active: bool) -> None:
-        self._transact(0x1C, bytes([0x00, 0x01 if active else 0x00]))
-        self._ptt_active = bool(active)
+        if active:
+            with self._lock:
+                self._pending_ptt_off = False
+            self._transact(0x1C, b"\x00\x01")
+            self._ptt_active = True
+            return
+
+        # PTT OFF is safety-critical: retry 3x and arm reconnect fail-safe if USB dropped
+        with self._lock:
+            self._ptt_active = False
+            self._pending_ptt_off = True
+
+        last_exc: Exception | None = None
+        for attempt in range(1, 4):
+            try:
+                if self._ser is None:
+                    self._try_reconnect_serial()
+                self._transact(0x1C, b"\x00\x00", timeout_s=0.35)
+                with self._lock:
+                    self._pending_ptt_off = False
+                return
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                logger.warning("CI-V PTT OFF attempt %d/3 failed on %s: %s", attempt, self._port, exc)
+                if attempt < 3:
+                    time.sleep(0.08)
+
+        logger.error(
+            "CI-V PTT OFF could not be confirmed on %s (%s) — auto-retry armed on serial reconnect",
+            self._port,
+            last_exc,
+        )
+        if last_exc is not None:
+            raise RadioError(f"CI-V PTT OFF fehlgeschlagen (Auto-Retry bei Reconnect aktiv): {last_exc}") from last_exc
 
     def get_cat_ptt(self) -> bool:
         with contextlib.suppress(RadioError):

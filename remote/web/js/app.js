@@ -1068,13 +1068,21 @@ async function acquirePtt() {
 }
 
 function releasePtt() {
-  if (!state.holdingPtt && !(state.ptt.active && state.ptt.owner_client_id === ws.clientId)) {
+  const ownedByMe = state.ptt.active && state.ptt.owner_client_id === ws.clientId;
+  if (!state.holdingPtt && !ownedByMe) {
     return;
   }
   state.holdingPtt = false;
   state.spaceHeld = false;
   ws.stopPttHeartbeat();
   ws.sendRaw("ptt.release");
+  // Safety retry in case a transient WS frame or race occurred during release
+  window.setTimeout(() => {
+    if (!state.holdingPtt && state.ptt.active && state.ptt.owner_client_id === ws.clientId) {
+      ws.stopPttHeartbeat();
+      ws.sendRaw("ptt.release");
+    }
+  }, 300);
 }
 
 function bindPttControls() {
@@ -1096,6 +1104,17 @@ function bindPttControls() {
       e.preventDefault();
       releasePtt();
     });
+  }
+
+  // Global touch/pointer release failsafes (crucial for iOS Safari / finger slide off button)
+  for (const evt of ["pointerup", "pointercancel", "touchend", "touchcancel"]) {
+    window.addEventListener(
+      evt,
+      () => {
+        if (state.holdingPtt) releasePtt();
+      },
+      { passive: true },
+    );
   }
 
   // Prevent context menu on long mobile touch

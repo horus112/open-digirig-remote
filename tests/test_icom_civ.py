@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from remote.config import Settings
@@ -31,6 +32,7 @@ from remote.hal.icom_civ import (
     encode_bcd_u16,
     parse_civ_frames,
 )
+from remote.hal.interfaces import RadioError
 from remote.main import create_app
 
 
@@ -338,6 +340,62 @@ def test_icom_civ_cat_backend_full_commands_and_scope_stream() -> None:
     # Fail-safe close disables PTT and Scope Data Output
     assert fake_ser.ptt == 0
     assert (0x27, b"\x11\x00") in fake_ser.tx_frames
+
+
+def test_icom_civ_auto_reconnects_and_sends_ptt_off_after_serial_drop() -> None:
+    """Simulate Windows ClearCommError USB drop mid-TX and verify auto-reconnect unkeys PTT."""
+    first_ser = _FakeCivSerial(civ_addr=0x94)
+    second_ser = _FakeCivSerial(civ_addr=0x94)
+    second_ser.ptt = 1  # Radio is still stuck in TX when USB re-enumerates
+    open_calls = 0
+    port_ready = threading.Event()
+
+    def _factory(**_kw):
+        nonlocal open_calls
+        open_calls += 1
+        if open_calls == 1:
+            return first_ser
+        if not port_ready.is_set():
+            raise PermissionError(13, "ClearCommError failed")
+        return second_ser
+
+    cat = IcomCivCatBackend(
+        serial_port="COM5",
+        baudrate=115200,
+        civ_address=0x94,
+        scope_enabled=True,
+        serial_factory=_factory,
+        reconnect_interval_s=0.04,
+    )
+    cat.connect()
+    try:
+        cat.set_cat_ptt(True)
+        assert first_ser.ptt == 1
+
+        # Simulate USB/RF reset: dead handle raises PermissionError on read & write
+        def _broken_io(*_args, **_kwargs):
+            raise PermissionError(13, "ClearCommError failed")
+
+        first_ser.read = _broken_io  # type: ignore[method-assign]
+        first_ser.write = _broken_io  # type: ignore[method-assign]
+
+        # Releasing PTT fails while port is mid-reset, arming reconnect PTT-OFF
+        with pytest.raises(RadioError):
+            cat.set_cat_ptt(False)
+
+        # Windows finishes re-enumerating COM5 -> reader loop reconnects and unkeys immediately
+        port_ready.set()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and (
+            second_ser.ptt != 0 or (0x27, b"\x11\x01") not in second_ser.tx_frames
+        ):
+            time.sleep(0.03)
+
+        assert second_ser.ptt == 0, "Expected fail-safe CI-V PTT OFF immediately upon COM reconnect"
+        assert (0x1C, b"\x00\x00") in second_ser.tx_frames
+        assert (0x27, b"\x11\x01") in second_ser.tx_frames  # Scope auto-resumes too
+    finally:
+        cat.close()
 
 
 def test_mock_icom_civ_backend_generates_animated_spectrum_and_shifts_with_vfo() -> None:

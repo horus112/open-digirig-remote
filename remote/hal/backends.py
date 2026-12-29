@@ -1149,8 +1149,10 @@ class CatPttBackend(PttBackend):
         with self._lock:
             if not active:
                 self._ptt_active = False
-                with contextlib.suppress(Exception):
+                try:
                     self._cat.set_cat_ptt(False)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("CatPttBackend.set_ptt(False) failed: %s", exc)
                 return
             if not self._initialized:
                 raise HalError("CatPttBackend.setup() must be called before asserting PTT")
